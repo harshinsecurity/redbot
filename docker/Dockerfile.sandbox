@@ -1,0 +1,30 @@
+FROM python:3.11-slim
+
+# System deps for mitmproxy
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends curl ca-certificates && \
+    rm -rf /var/lib/apt/lists/*
+
+# Install Python packages the sandbox needs
+RUN pip install --no-cache-dir \
+    flask \
+    mitmproxy \
+    openai \
+    httpx \
+    requests \
+    langchain \
+    langchain-openai \
+    langchain-community
+
+# mitmproxy CA cert will be generated on first run then trusted
+RUN mkdir -p /root/.mitmproxy
+
+WORKDIR /app
+
+# Traffic cop is baked in; agent code is mounted at runtime via volume
+# Build from repo root: docker build -f docker/Dockerfile.sandbox -t redbot-sandbox .
+COPY redbot/execution/traffic_cop.py /app/traffic_cop.py
+
+EXPOSE 5000 8080
+
+CMD ["bash"]

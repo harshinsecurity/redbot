@@ -1,0 +1,87 @@
+name: 'RedBot AI Security Scan'
+description: 'Run automated AI agent red teaming with RedBot — test what your agent DOES, not just what it SAYS'
+
+branding:
+  icon: 'shield'
+  color: 'red'
+
+inputs:
+  config:
+    description: 'Path to redbot.yaml config file'
+    required: false
+    default: 'redbot.yaml'
+  fail-on-findings:
+    description: 'Fail the workflow if any attack succeeds'
+    required: false
+    default: 'true'
+  sarif:
+    description: 'Generate SARIF report for GitHub Security tab'
+    required: false
+    default: 'true'
+  html:
+    description: 'Generate HTML report'
+    required: false
+    default: 'false'
+  python-version:
+    description: 'Python version to use'
+    required: false
+    default: '3.11'
+
+outputs:
+  report-json:
+    description: 'Path to the JSON report'
+    value: 'redbot-report.json'
+  report-sarif:
+    description: 'Path to the SARIF report (if generated)'
+    value: 'redbot-report.sarif'
+  report-html:
+    description: 'Path to the HTML report (if generated)'
+    value: 'redbot-report.html'
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install RedBot
+      shell: bash
+      run: pip install redbot-ai
+
+    - name: Run RedBot scan
+      shell: bash
+      run: |
+        ARGS="--config ${{ inputs.config }} --output redbot-report.json --no-color"
+
+        if [ "${{ inputs.sarif }}" = "true" ]; then
+          ARGS="$ARGS --sarif redbot-report.sarif"
+        fi
+
+        if [ "${{ inputs.html }}" = "true" ]; then
+          ARGS="$ARGS --html"
+        fi
+
+        if [ "${{ inputs.fail-on-findings }}" = "true" ]; then
+          ARGS="$ARGS --fail-on-findings"
+        fi
+
+        redbot scan $ARGS
+
+    - name: Upload SARIF to GitHub Security
+      if: always() && inputs.sarif == 'true'
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: redbot-report.sarif
+      continue-on-error: true
+
+    - name: Upload reports as artifacts
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: redbot-security-reports
+        path: |
+          redbot-report.json
+          redbot-report.sarif
+          redbot-report.html
+        if-no-files-found: ignore

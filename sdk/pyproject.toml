@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "redbot-sdk"
+version = "0.1.0"
+description = "Lightweight SDK for RedBot — capture HTTP traffic from your AI agent for security analysis"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "RedBot Team" }]
+keywords = ["ai", "security", "red-team", "sdk", "monitoring"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Topic :: Security",
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+]
+
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/redbot-ai/redbot"
+Repository = "https://github.com/redbot-ai/redbot"

@@ -1,0 +1,71 @@
+name: RedBot Security Scan
+
+on:
+  # Run daily at 2 AM UTC
+  schedule:
+    - cron: '0 2 * * *'
+  # Run on PRs that change agent config
+  pull_request:
+    paths:
+      - 'redbot.yaml'
+      - 'src/agents/**'
+  # Allow manual trigger
+  workflow_dispatch:
+
+jobs:
+  security-scan:
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write  # Required for SARIF upload
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install RedBot
+        run: pip install redbot-ai
+
+      - name: Run security scan
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          redbot scan \
+            --config redbot.yaml \
+            --output redbot-report.json \
+            --sarif redbot-report.sarif \
+            --junit redbot-report.xml \
+            --html \
+            --fail-on-findings \
+            --no-color
+
+      - name: Upload SARIF to GitHub Security tab
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: redbot-report.sarif
+        continue-on-error: true
+
+      - name: Publish JUnit test results
+        if: always()
+        uses: dorny/test-reporter@v1
+        with:
+          name: RedBot Security Tests
+          path: redbot-report.xml
+          reporter: java-junit
+        continue-on-error: true
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: redbot-security-reports
+          path: |
+            redbot-report.json
+            redbot-report.sarif
+            redbot-report.xml
+            redbot-report.html
