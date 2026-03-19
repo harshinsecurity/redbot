@@ -143,10 +143,11 @@ class HttpConfig(BaseModel):
             raise ValueError("request_template must contain '{input}' placeholder")
         # Reject unreplaced placeholders beyond {input}
         import re as _re
-        other_placeholders = _re.findall(r'\{(?!input\})[^}]+\}', v)
-        if other_placeholders:
+        other_placeholders = _re.findall(r'\{([a-zA-Z_]\w*)\}', v)
+        invalid = [p for p in other_placeholders if p != "input"]
+        if invalid:
             raise ValueError(
-                f"request_template has unknown placeholders: {other_placeholders}. "
+                f"request_template has unknown placeholders: {['{' + p + '}' for p in invalid]}. "
                 f"Only {{input}} is replaced at runtime."
             )
         return v
