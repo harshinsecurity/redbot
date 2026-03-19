@@ -268,6 +268,6 @@ target_profile:
 
 llm_model: "deepseek/deepseek-chat"
 max_turns: 8
-timeout: 180
+timeout: 600
 concurrency: 3
 """
