@@ -1,0 +1,96 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "redbot-ai"
+version = "0.1.0"
+description = "AI Agent Red Teaming Platform — test what your agent DOES, not just what it SAYS"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+authors = [{ name = "RedBot Team" }]
+keywords = ["ai", "security", "red-team", "llm", "agent", "testing", "pentesting", "owasp"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "Topic :: Security",
+    "Topic :: Software Development :: Testing",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Environment :: Console",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "License :: OSI Approved :: MIT License",
+    "Typing :: Typed",
+]
+
+dependencies = [
+    "typer>=0.9.0",
+    "rich>=13.0.0",
+    "pydantic>=2.0.0",
+    "pyyaml>=6.0",
+    "litellm>=1.0.0",
+    "httpx>=0.25.0",
+    "jinja2>=3.1.0",
+    "docker>=7.0.0",
+    "structlog>=24.0.0",
+    "tenacity>=8.2.0",
+    "aiolimiter>=1.1.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/redbot-ai/redbot"
+Documentation = "https://github.com/redbot-ai/redbot#readme"
+Repository = "https://github.com/redbot-ai/redbot"
+Changelog = "https://github.com/redbot-ai/redbot/blob/main/CHANGELOG.md"
+"Bug Tracker" = "https://github.com/redbot-ai/redbot/issues"
+
+[project.optional-dependencies]
+proxy = ["mitmproxy>=10.0.0"]
+pyrit = ["pyrit>=0.10.0"]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-asyncio>=0.21.0",
+    "pytest-cov>=4.0.0",
+    "ruff>=0.1.0",
+]
+
+[project.scripts]
+redbot = "redbot.cli:app"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+markers = [
+    "unit: Unit tests (no external deps)",
+    "integration: Integration tests (need Docker + LLM API)",
+    "e2e: End-to-end tests (full pipeline)",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "S",   # flake8-bandit (security)
+    "T20", # flake8-print
+    "SIM", # flake8-simplify
+    "RUF", # ruff-specific rules
+]
+ignore = [
+    "S101",  # allow assert in tests
+    "T201",  # allow print in SDK monitor
+    "B008",  # allow typer.Option/Argument in function defaults (typer pattern)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S106", "S110", "B017", "E501", "RUF003"]
+"sdk/**" = ["T201"]

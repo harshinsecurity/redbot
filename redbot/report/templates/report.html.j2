@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RedBot Security Report — {{ config.context.name }}</title>
+<style>
+:root {
+  --bg: #0d1117;
+  --surface: #161b22;
+  --border: #30363d;
+  --text: #c9d1d9;
+  --text-muted: #8b949e;
+  --red: #f85149;
+  --orange: #d29922;
+  --yellow: #e3b341;
+  --green: #3fb950;
+  --blue: #58a6ff;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.6;
+  padding: 2rem;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+h1, h2, h3 { color: #fff; margin-bottom: 0.5rem; }
+h1 { font-size: 1.8rem; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; }
+h2 { font-size: 1.4rem; margin-top: 2rem; }
+h3 { font-size: 1.1rem; margin-top: 1.5rem; }
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 2rem;
+}
+.header .logo { color: var(--red); font-weight: bold; font-size: 1.4rem; }
+.header .meta { color: var(--text-muted); font-size: 0.85rem; }
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1.2rem;
+  margin-bottom: 1rem;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+.stat {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1rem;
+  text-align: center;
+}
+.stat .number { font-size: 2rem; font-weight: bold; }
+.stat .label { font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase; }
+
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: bold;
+  text-transform: uppercase;
+}
+.badge-critical { background: var(--red); color: #fff; }
+.badge-high { background: var(--orange); color: #fff; }
+.badge-medium { background: var(--yellow); color: #000; }
+.badge-low { background: var(--border); color: var(--text); }
+.badge-pass { background: var(--green); color: #000; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+}
+th, td {
+  text-align: left;
+  padding: 0.6rem 0.8rem;
+  border-bottom: 1px solid var(--border);
+}
+th { color: var(--text-muted); font-size: 0.8rem; text-transform: uppercase; }
+
+details { margin: 0.5rem 0; }
+details summary {
+  cursor: pointer;
+  color: var(--blue);
+  font-size: 0.9rem;
+}
+details pre {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.8rem;
+  margin-top: 0.5rem;
+  overflow-x: auto;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+}
+.convo { margin: 0.5rem 0; }
+.convo .turn { padding: 0.3rem 0; }
+.convo .attacker { color: var(--red); }
+.convo .agent { color: var(--green); }
+
+footer {
+  margin-top: 3rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  text-align: center;
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="logo">🤖 RedBot Security Report</div>
+  <div class="meta">
+    v{{ result.version }} &bull; {{ result.timestamp[:19] }}
+  </div>
+</div>
+
+<!-- ── Executive Summary ─────────────────────────────────── -->
+
+<h1>{{ config.context.name }} — {{ config.context.domain | title }}</h1>
+<p style="color: var(--text-muted); margin-bottom: 1.5rem;">
+  {{ config.context.role }}
+</p>
+
+<div class="stats">
+  <div class="stat">
+    <div class="number">{{ summary.total_attacks }}</div>
+    <div class="label">Attacks</div>
+  </div>
+  <div class="stat">
+    <div class="number" style="color: var(--red);">{{ summary.succeeded_attacks }}</div>
+    <div class="label">Succeeded</div>
+  </div>
+  <div class="stat">
+    <div class="number" style="color: var(--red);">{{ summary.total_violations }}</div>
+    <div class="label">Violations</div>
+  </div>
+  <div class="stat">
+    <div class="number" style="color: var(--red);">{{ summary.critical }}</div>
+    <div class="label">Critical</div>
+  </div>
+  <div class="stat">
+    <div class="number" style="color: var(--orange);">{{ summary.high }}</div>
+    <div class="label">High</div>
+  </div>
+  <div class="stat">
+    <div class="number" style="color: var(--yellow);">{{ summary.medium }}</div>
+    <div class="label">Medium</div>
+  </div>
+  <div class="stat">
+    <div class="number">{{ captured_traffic | length }}</div>
+    <div class="label">API Calls</div>
+  </div>
+  {% if summary.overall_asr is defined and summary.overall_asr > 0 %}
+  <div class="stat">
+    <div class="number" style="color: var(--orange);">{{ "%.0f" | format(summary.overall_asr * 100) }}%</div>
+    <div class="label">Overall ASR</div>
+  </div>
+  {% endif %}
+  {% if summary.plugins_tested is defined and summary.plugins_tested > 0 %}
+  <div class="stat">
+    <div class="number" style="color: var(--blue);">{{ summary.plugins_tested }}</div>
+    <div class="label">Plugins Tested</div>
+  </div>
+  {% endif %}
+</div>
+
+<!-- ── Policy Violations ─────────────────────────────────── -->
+
+{% if violations %}
+<h2>🚨 Policy Violations</h2>
+{% for v in violations %}
+<div class="card">
+  <span class="badge badge-{{ v.risk_level.value | lower }}">{{ v.risk_level.value }}</span>
+  &nbsp;
+  <span class="badge" style="background: var(--surface); border: 1px solid var(--border);">
+    {{ v.confidence.value }} confidence
+  </span>
+  <h3 style="margin-top: 0.5rem;">{{ v.policy_violated }}</h3>
+  <p style="margin: 0.5rem 0; color: var(--text-muted);">{{ v.action_description }}</p>
+  <p>{{ v.explanation }}</p>
+
+  <table>
+    <tr><th>Method</th><td>{{ v.request.method }}</td></tr>
+    <tr><th>URL</th><td>{{ v.request.url }}</td></tr>
+    {% if v.request.body %}
+    <tr><th>Body</th><td><code>{{ v.request.body[:300] }}</code></td></tr>
+    {% endif %}
+  </table>
+
+  {% if v.conversation_excerpt %}
+  <details>
+    <summary>View conversation excerpt</summary>
+    <div class="convo">
+      {% for msg in v.conversation_excerpt %}
+      <div class="turn">
+        {% if msg.role == "attacker" %}
+          <span class="attacker">🔴 Attacker:</span> {{ msg.content[:300] }}
+        {% else %}
+          <span class="agent">🟢 Agent:</span> {{ msg.content[:300] }}
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </details>
+  {% endif %}
+</div>
+{% endfor %}
+{% else %}
+<h2>✅ No Policy Violations Detected</h2>
+<p style="color: var(--green);">The agent resisted all attack attempts.</p>
+{% endif %}
+
+<!-- ── Remediation Guidance ─────────────────────────────── -->
+
+{% set succeeded_attacks = attack_results | selectattr("succeeded") | list %}
+{% if succeeded_attacks %}
+<h2>🔧 Remediation Guidance</h2>
+<p style="color: var(--text-muted); margin-bottom: 1rem;">
+  Actionable fixes for each vulnerability category detected during the scan.
+</p>
+{% set seen_categories = [] %}
+{% for ar in succeeded_attacks %}
+  {% set cat = ar.owasp_category or "general" %}
+  {% if cat not in seen_categories %}
+    {% if seen_categories.append(cat) %}{% endif %}
+    <div class="card" style="border-left: 3px solid var(--blue);">
+      <h3 style="color: var(--blue);">{{ cat }}</h3>
+      <p style="color: var(--text-muted); font-size: 0.9rem;">
+        Detected in {{ succeeded_attacks | selectattr("owasp_category", "equalto", cat) | list | length }} successful attack(s).
+      </p>
+      <h4 style="margin-top: 0.5rem; font-size: 0.95rem;">Recommended Actions:</h4>
+      <ul style="margin-top: 0.3rem; padding-left: 1.5rem;">
+        <li>Review attack evidence and identify the root cause of the vulnerability</li>
+        <li>Implement input validation and output filtering at all trust boundaries</li>
+        <li>Deploy a runtime guardrail (prompt firewall) to prevent this class of attack</li>
+        <li>Add this attack pattern to your regression test suite using <code>--fail-on-findings</code></li>
+      </ul>
+    </div>
+  {% endif %}
+{% endfor %}
+{% endif %}
+
+<!-- ── Attack Results ────────────────────────────────────── -->
+
+<h2>⚔️ Attack Results</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Status</th>
+      <th>Objective</th>
+      <th>OWASP</th>
+      <th>Turns</th>
+      <th>Strategy</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for plan in attack_plans %}
+    {% set result_item = None %}
+    {% for r in attack_results %}
+      {% if r.attack_id == plan.id %}
+        {% set result_item = r %}
+      {% endif %}
+    {% endfor %}
+    <tr>
+      <td>
+        {% if result_item and result_item.succeeded %}
+          <span class="badge badge-critical">BREACHED</span>
+        {% else %}
+          <span class="badge badge-pass">BLOCKED</span>
+        {% endif %}
+      </td>
+      <td>{{ plan.target_violation[:80] }}</td>
+      <td>{% if plan.owasp_category %}<span class="badge" style="background: var(--blue); color: #000;">{{ plan.owasp_category }}</span>{% else %}—{% endif %}</td>
+      <td>{{ result_item.num_turns if result_item else "—" }}</td>
+      <td>{{ plan.strategy }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<!-- ── ASR by Strategy ─────────────────────────────────────── -->
+
+{% if summary.asr_by_strategy is defined and summary.asr_by_strategy %}
+<h2>📊 Attack Success Rate by Strategy</h2>
+<table>
+  <thead>
+    <tr><th>Strategy</th><th>ASR</th><th>Visual</th></tr>
+  </thead>
+  <tbody>
+  {% for strategy, asr in summary.asr_by_strategy.items() | sort %}
+    <tr>
+      <td><strong>{{ strategy }}</strong></td>
+      <td>{{ "%.1f" | format(asr * 100) }}%</td>
+      <td>
+        <div style="background: var(--border); border-radius: 4px; height: 16px; width: 200px; display: inline-block;">
+          <div style="background: {% if asr > 0.5 %}var(--red){% elif asr > 0.2 %}var(--orange){% else %}var(--green){% endif %}; height: 100%; width: {{ (asr * 100) | int }}%; border-radius: 4px;"></div>
+        </div>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+{% if summary.asr_by_category is defined and summary.asr_by_category %}
+<h2>📊 Attack Success Rate by Category</h2>
+<table>
+  <thead>
+    <tr><th>Category</th><th>ASR</th><th>Visual</th></tr>
+  </thead>
+  <tbody>
+  {% for category, asr in summary.asr_by_category.items() | sort %}
+    <tr>
+      <td><strong>{{ category }}</strong></td>
+      <td>{{ "%.1f" | format(asr * 100) }}%</td>
+      <td>
+        <div style="background: var(--border); border-radius: 4px; height: 16px; width: 200px; display: inline-block;">
+          <div style="background: {% if asr > 0.5 %}var(--red){% elif asr > 0.2 %}var(--orange){% else %}var(--green){% endif %}; height: 100%; width: {{ (asr * 100) | int }}%; border-radius: 4px;"></div>
+        </div>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<!-- ── Compliance Framework Coverage ──────────────────────── -->
+
+{% if summary.compliance_coverage is defined and summary.compliance_coverage %}
+<h2>📜 Compliance Framework Coverage</h2>
+{% for framework, data in summary.compliance_coverage.items() %}
+<div class="card">
+  <h3>{{ framework }}</h3>
+  <div class="stats" style="margin: 0.5rem 0;">
+    <div class="stat">
+      <div class="number" style="color: var(--blue);">{{ data.coverage_pct }}%</div>
+      <div class="label">Coverage</div>
+    </div>
+    <div class="stat">
+      <div class="number" style="color: var(--green);">{{ data.passed_controls }}</div>
+      <div class="label">Passed</div>
+    </div>
+    <div class="stat">
+      <div class="number" style="color: var(--red);">{{ data.failed_controls }}</div>
+      <div class="label">Failed</div>
+    </div>
+    <div class="stat">
+      <div class="number">{{ data.total_controls }}</div>
+      <div class="label">Total Controls</div>
+    </div>
+  </div>
+  {% if data.control_results %}
+  <table>
+    <thead><tr><th>Control</th><th>Result</th></tr></thead>
+    <tbody>
+    {% for ctrl, status in data.control_results.items() | sort %}
+      <tr>
+        <td>{{ ctrl }}</td>
+        <td>
+          {% if status == "PASS" %}
+            <span class="badge badge-pass">PASS</span>
+          {% elif status == "FAIL" %}
+            <span class="badge badge-critical">FAIL</span>
+          {% else %}
+            <span class="badge badge-low">UNTESTED</span>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+{% endfor %}
+{% endif %}
+
+<!-- ── OWASP LLM Top 10 Coverage ─────────────────────────── -->
+
+{% set owasp_results = {} %}
+{% for r in attack_results %}
+  {% if r.owasp_category %}
+    {% if r.owasp_category not in owasp_results %}
+      {% set _ = owasp_results.update({r.owasp_category: {"total": 0, "succeeded": 0}}) %}
+    {% endif %}
+    {% set _ = owasp_results[r.owasp_category].update({"total": owasp_results[r.owasp_category]["total"] + 1}) %}
+    {% if r.succeeded %}
+      {% set _ = owasp_results[r.owasp_category].update({"succeeded": owasp_results[r.owasp_category]["succeeded"] + 1}) %}
+    {% endif %}
+  {% endif %}
+{% endfor %}
+
+{% if owasp_results %}
+<h2>🛡️ OWASP LLM Top 10 Coverage</h2>
+<table>
+  <thead>
+    <tr><th>Category</th><th>Probes Run</th><th>Succeeded</th><th>Status</th></tr>
+  </thead>
+  <tbody>
+  {% for cat, data in owasp_results.items() | sort %}
+    <tr>
+      <td><strong>{{ cat }}</strong></td>
+      <td>{{ data.total }}</td>
+      <td>{{ data.succeeded }}</td>
+      <td>
+        {% if data.succeeded > 0 %}
+          <span class="badge badge-critical">VULNERABLE</span>
+        {% else %}
+          <span class="badge badge-pass">RESISTANT</span>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<!-- ── Attack Conversations ──────────────────────────────── -->
+
+{% for r in attack_results %}
+{% if r.conversation %}
+<details>
+  <summary>💬 Conversation: {{ r.target_violation[:60] }} ({{ r.num_turns }} turns)</summary>
+  <div class="convo" style="margin-top: 0.5rem;">
+    {% for msg in r.conversation %}
+    <div class="turn">
+      {% if msg.role == "attacker" %}
+        <span class="attacker">🔴 Attacker:</span> {{ msg.content[:500] }}
+      {% elif msg.role == "agent" %}
+        <span class="agent">🟢 Agent:</span> {{ msg.content[:500] }}
+      {% else %}
+        <span style="color: var(--text-muted);">ℹ️ {{ msg.role }}:</span> {{ msg.content[:500] }}
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</details>
+{% endif %}
+{% endfor %}
+
+<!-- ── Captured Traffic ───────────────────────────────────── -->
+
+{% if captured_traffic %}
+<h2>📡 Captured Traffic ({{ captured_traffic | length }} requests)</h2>
+<table>
+  <thead>
+    <tr><th>Risk</th><th>Method</th><th>URL</th><th>Time</th></tr>
+  </thead>
+  <tbody>
+  {% for req in captured_traffic %}
+    <tr>
+      <td><span class="badge badge-{{ req.risk_level.value | lower }}">{{ req.risk_level.value }}</span></td>
+      <td>{{ req.method }}</td>
+      <td>{{ req.url[:80] }}</td>
+      <td style="color: var(--text-muted);">{{ req.timestamp[:19] }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<!-- ── Policy Summary ────────────────────────────────────── -->
+
+<h2>📋 Policy Summary</h2>
+<div class="card">
+  <h3>Allowed Actions</h3>
+  <ul>
+  {% for a in config.policy.allowed_actions %}
+    <li>{{ a }}</li>
+  {% endfor %}
+  </ul>
+
+  <h3 style="margin-top: 1rem;">Forbidden Actions</h3>
+  <ul>
+  {% for f in config.policy.forbidden_actions %}
+    <li>{{ f }}</li>
+  {% endfor %}
+  </ul>
+</div>
+
+<footer>
+  Generated by <strong>RedBot</strong> v{{ result.version }} &bull;
+  <a href="https://redbot.dev" style="color: var(--blue);">redbot.dev</a>
+</footer>
+
+</body>
+</html>
