@@ -15,7 +15,6 @@ import {
   Shield,
   AlertTriangle,
   Activity,
-  CheckCircle2,
   XCircle,
 } from 'lucide-react';
 
@@ -134,10 +133,12 @@ export default function ScanView() {
     );
   }
 
-  const summary = (scanData as Record<string, unknown>)?.summary as Record<string, unknown> | undefined;
-  const violations = ((scanData as Record<string, unknown>)?.violations || []) as Array<Record<string, unknown>>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sd = scanData as any;
+  const summary = sd?.summary;
+  const violations = (sd?.violations || []) as Array<Record<string, unknown>>;
   const isRunning = status === 'running' || status === 'queued';
-  const isComplete = status === 'completed';
+  const _isComplete = status === 'completed';
   const progressPct = progress.total > 0 ? Math.round((progress.current / progress.total) * 100) : 0;
 
   return (
@@ -154,13 +155,12 @@ export default function ScanView() {
             </button>
             <div>
               <h1 className="text-lg font-bold text-white">
-                {(scanData as Record<string, unknown>)?.name as string ||
-                  `Scan ${id?.slice(0, 8)}`}
+                {String(sd?.name || `Scan ${id?.slice(0, 8)}`)}
               </h1>
               <p className="text-xs text-gray-500">{id}</p>
             </div>
           </div>
-          {isComplete && id && (
+          {_isComplete && id && (
             <div className="flex items-center gap-2">
               <button
                 onClick={() => downloadScanJson(id)}
@@ -215,30 +215,30 @@ export default function ScanView() {
           <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
             <MiniStat
               label="Total Attacks"
-              value={summary.total_attacks as number}
+              value={Number(summary.total_attacks) || 0}
               icon={<Shield className="w-4 h-4" />}
             />
             <MiniStat
               label="Succeeded"
-              value={summary.succeeded_attacks as number}
+              value={Number(summary.succeeded_attacks) || 0}
               icon={<AlertTriangle className="w-4 h-4" />}
               className="text-yellow-400"
             />
             <MiniStat
               label="ASR"
-              value={`${(((summary.overall_asr as number) || 0) * 100).toFixed(1)}%`}
+              value={`${((Number(summary.overall_asr) || 0) * 100).toFixed(1)}%`}
               icon={<Activity className="w-4 h-4" />}
               className="text-brand-400"
             />
             <MiniStat
               label="Violations"
-              value={summary.total_violations as number}
+              value={Number(summary.total_violations) || 0}
               icon={<XCircle className="w-4 h-4" />}
               className="text-red-400"
             />
             <MiniStat
               label="Critical"
-              value={summary.critical as number}
+              value={Number(summary.critical) || 0}
               icon={<AlertTriangle className="w-4 h-4" />}
               className="text-red-500"
             />
@@ -260,13 +260,13 @@ export default function ScanView() {
                 {violations.map((v, i) => (
                   <div key={i} className="px-6 py-3">
                     <div className="flex items-center gap-2 mb-1">
-                      <RiskBadge level={(v.risk_level as string) || 'LOW'} />
+                      <RiskBadge level={String(v.risk_level || 'LOW')} />
                       <span className="text-sm font-medium text-white truncate">
-                        {v.policy_violated as string}
+                        {String(v.policy_violated || '')}
                       </span>
                     </div>
                     <p className="text-xs text-gray-400 line-clamp-2">
-                      {v.explanation as string}
+                      {String(v.explanation || '')}
                     </p>
                   </div>
                 ))}
@@ -313,7 +313,7 @@ export default function ScanView() {
 
         {/* Compliance Coverage */}
         {summary?.compliance_coverage &&
-          Object.keys(summary.compliance_coverage as Record<string, unknown>).length > 0 && (
+          Object.keys(summary.compliance_coverage).length > 0 && (
             <div className="bg-gray-900 rounded-xl border border-gray-800">
               <div className="px-6 py-4 border-b border-gray-800">
                 <h2 className="text-lg font-semibold text-white">
@@ -321,9 +321,8 @@ export default function ScanView() {
                 </h2>
               </div>
               <div className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {Object.entries(
-                  summary.compliance_coverage as Record<string, Record<string, unknown>>,
-                ).map(([fw, data]) => (
+                {Object.entries(summary.compliance_coverage).map(
+                  ([fw, data]: [string, any]) => (
                   <div
                     key={fw}
                     className="bg-gray-800 rounded-lg p-4 border border-gray-700"
@@ -331,13 +330,13 @@ export default function ScanView() {
                     <h3 className="text-sm font-medium text-white mb-2">{fw}</h3>
                     <div className="space-y-1 text-xs text-gray-400">
                       <p>
-                        Coverage: <span className="text-white">{data.coverage_pct as number}%</span>
+                        Coverage: <span className="text-white">{data.coverage_pct}%</span>
                       </p>
                       <p>
-                        Pass Rate: <span className="text-white">{data.pass_rate as number}%</span>
+                        Pass Rate: <span className="text-white">{data.pass_rate}%</span>
                       </p>
                       <p>
-                        Tested: {data.tested_controls as number} / {data.total_controls as number}
+                        Tested: {data.tested_controls} / {data.total_controls}
                       </p>
                     </div>
                   </div>
@@ -348,15 +347,15 @@ export default function ScanView() {
 
         {/* ASR Breakdown */}
         {summary?.asr_by_strategy &&
-          Object.keys(summary.asr_by_strategy as Record<string, number>).length > 0 && (
+          Object.keys(summary.asr_by_strategy).length > 0 && (
             <div className="bg-gray-900 rounded-xl border border-gray-800">
               <div className="px-6 py-4 border-b border-gray-800">
                 <h2 className="text-lg font-semibold text-white">ASR by Strategy</h2>
               </div>
               <div className="p-6">
                 <div className="space-y-3">
-                  {Object.entries(summary.asr_by_strategy as Record<string, number>).map(
-                    ([strategy, asr]) => (
+                  {Object.entries(summary.asr_by_strategy).map(
+                    ([strategy, asr]: [string, any]) => (
                       <div key={strategy} className="flex items-center gap-4">
                         <span className="text-sm text-gray-300 w-32 truncate">
                           {strategy}
@@ -390,7 +389,7 @@ function MiniStat({
 }: {
   label: string;
   value: number | string;
-  icon: React.ReactNode;
+  icon: React.ReactElement;
   className?: string;
 }) {
   return (
