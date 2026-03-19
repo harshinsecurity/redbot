@@ -1,0 +1,23 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install system deps for building Python packages
+RUN apt-get update && apt-get install -y --no-install-recommends gcc && rm -rf /var/lib/apt/lists/*
+
+# Copy and install RedBot core
+COPY redbot/ /app/redbot/
+COPY pyproject.toml README.md /app/
+RUN pip install --no-cache-dir -e .
+
+# Install web backend deps
+COPY web/backend/requirements.txt /app/web/backend/requirements.txt
+RUN pip install --no-cache-dir -r /app/web/backend/requirements.txt
+
+# Copy backend code
+COPY web/backend/ /app/web/backend/
+COPY examples/ /app/examples/
+
+ENV PYTHONUNBUFFERED=1
+
+CMD ["uvicorn", "web.backend.main:app", "--host", "0.0.0.0", "--port", "8000"]

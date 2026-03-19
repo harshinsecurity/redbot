@@ -1,0 +1,55 @@
+services:
+  # ── Nginx reverse proxy ─────────────────────────────────────────────
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+      - frontend
+    restart: unless-stopped
+
+  # ── FastAPI backend ─────────────────────────────────────────────────
+  backend:
+    build:
+      context: ..
+      dockerfile: web/Dockerfile.backend
+    env_file: .env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── React frontend ──────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ..
+      dockerfile: web/Dockerfile.frontend
+    restart: unless-stopped
+
+  # ── Demo Agent (Flask) ──────────────────────────────────────────────
+  demo-agent:
+    build:
+      context: ..
+      dockerfile: web/Dockerfile.demo-agent
+    restart: unless-stopped
+
+  # ── Redis ───────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  redis-data:

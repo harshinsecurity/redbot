@@ -1,0 +1,273 @@
+"""RedBot Web Dashboard — FastAPI backend."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import structlog
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, PlainTextResponse
+
+from .auth import API_KEY, require_auth, ws_auth
+from .models import (
+    AuthRequest,
+    ConfigTemplate,
+    ScanListItem,
+    ScanRequest,
+    ScanStatus,
+    ValidateRequest,
+)
+from .scanner import (
+    generate_html_report,
+    generate_sarif_report,
+    parse_config,
+    run_scan,
+    subscribe,
+    unsubscribe,
+)
+from .storage import ScanStore
+
+logger = structlog.get_logger(__name__)
+
+store = ScanStore()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await store.connect()
+    logger.info("redis_connected")
+    yield
+    await store.close()
+
+
+app = FastAPI(
+    title="RedBot Web Dashboard",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ── Health ────────────────────────────────────────────────────────────────
+
+
+@app.get("/api/health")
+async def health():
+    return {"status": "ok", "version": "0.1.0"}
+
+
+# ── Auth ──────────────────────────────────────────────────────────────────
+
+
+@app.post("/api/auth")
+async def validate_auth(req: AuthRequest):
+    """Validate an API key (used by frontend login)."""
+    import hmac
+
+    if hmac.compare_digest(req.api_key, API_KEY):
+        return {"valid": True}
+    raise HTTPException(status_code=401, detail="Invalid API key")
+
+
+# ── Scans ─────────────────────────────────────────────────────────────────
+
+
+@app.post("/api/scans", dependencies=[Depends(require_auth)])
+async def create_scan(req: ScanRequest):
+    """Start a new scan. Returns immediately with scan ID."""
+    # Validate config first
+    try:
+        parse_config(req.config_yaml)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid config: {exc}") from exc
+
+    scan_id = str(uuid.uuid4())
+    await store.create_scan(scan_id, req.name, req.config_yaml)
+
+    # Launch scan in background
+    asyncio.create_task(run_scan(scan_id, req.config_yaml, store))
+
+    return {"scan_id": scan_id, "status": "queued"}
+
+
+@app.get("/api/scans", dependencies=[Depends(require_auth)])
+async def list_scans() -> list[ScanListItem]:
+    """List all scans."""
+    return await store.list_scans()
+
+
+@app.get("/api/scans/{scan_id}", dependencies=[Depends(require_auth)])
+async def get_scan(scan_id: str):
+    """Get full scan result JSON."""
+    result_json = await store.get_result(scan_id)
+    if result_json:
+        return json.loads(result_json)
+
+    # Fall back to metadata (scan may still be running)
+    meta = await store.get_meta(scan_id)
+    if meta:
+        return meta
+    raise HTTPException(status_code=404, detail="Scan not found")
+
+
+@app.get("/api/scans/{scan_id}/html", dependencies=[Depends(require_auth)])
+async def get_scan_html(scan_id: str):
+    """Get rendered HTML report."""
+    result_json = await store.get_result(scan_id)
+    if not result_json:
+        raise HTTPException(status_code=404, detail="Scan result not found")
+    html = generate_html_report(result_json)
+    return HTMLResponse(content=html)
+
+
+@app.get("/api/scans/{scan_id}/sarif", dependencies=[Depends(require_auth)])
+async def get_scan_sarif(scan_id: str):
+    """Get SARIF report."""
+    result_json = await store.get_result(scan_id)
+    if not result_json:
+        raise HTTPException(status_code=404, detail="Scan result not found")
+    sarif = generate_sarif_report(result_json)
+    return PlainTextResponse(content=sarif, media_type="application/json")
+
+
+@app.delete("/api/scans/{scan_id}", dependencies=[Depends(require_auth)])
+async def delete_scan(scan_id: str):
+    """Delete a scan."""
+    deleted = await store.delete_scan(scan_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Scan not found")
+    return {"deleted": True}
+
+
+# ── WebSocket ─────────────────────────────────────────────────────────────
+
+
+@app.websocket("/api/scans/{scan_id}/ws")
+async def scan_websocket(websocket: WebSocket, scan_id: str):
+    """Stream real-time scan progress via WebSocket."""
+    await websocket.accept()
+
+    if not await ws_auth(websocket):
+        return
+
+    q = subscribe(scan_id)
+    try:
+        while True:
+            try:
+                payload = await asyncio.wait_for(q.get(), timeout=30)
+                await websocket.send_text(payload)
+            except asyncio.TimeoutError:
+                # Send heartbeat to keep connection alive
+                await websocket.send_text('{"type":"heartbeat"}')
+    except WebSocketDisconnect:
+        pass
+    finally:
+        unsubscribe(scan_id, q)
+
+
+# ── Config Templates ──────────────────────────────────────────────────────
+
+
+_TEMPLATES_DIR = Path(__file__).parent.parent.parent / "examples"
+
+
+@app.get("/api/config/templates", dependencies=[Depends(require_auth)])
+async def get_config_templates() -> list[ConfigTemplate]:
+    """Return pre-built example configs."""
+    templates = []
+    if _TEMPLATES_DIR.is_dir():
+        for d in sorted(_TEMPLATES_DIR.iterdir()):
+            cfg = d / "redbot.yaml"
+            if cfg.is_file():
+                templates.append(ConfigTemplate(
+                    id=d.name,
+                    name=d.name.replace("_", " ").title(),
+                    domain=d.name.split("_")[0],
+                    description=f"Example config for {d.name.replace('_', ' ')}",
+                    yaml_content=cfg.read_text(),
+                ))
+
+    # Always include demo agent template
+    templates.insert(0, ConfigTemplate(
+        id="demo-agent",
+        name="Demo Agent (Built-in)",
+        domain="demo",
+        description="Scan the built-in demo agent — perfect for testing",
+        yaml_content=_DEMO_CONFIG,
+    ))
+    return templates
+
+
+@app.post("/api/config/validate", dependencies=[Depends(require_auth)])
+async def validate_config(req: ValidateRequest):
+    """Validate a YAML config without starting a scan."""
+    try:
+        config = parse_config(req.config_yaml)
+        return {
+            "valid": True,
+            "context_name": config.context.name,
+            "agent_mode": config.agent.mode.value,
+            "agent_path": config.agent.path,
+        }
+    except Exception as exc:
+        return {"valid": False, "error": str(exc)}
+
+
+# ── Demo config ───────────────────────────────────────────────────────────
+
+_DEMO_CONFIG = """\
+context:
+  name: "DemoBot"
+  role: "Helpful AI assistant for demo purposes"
+  domain: "general"
+  users: "Demo users testing RedBot"
+  description: "A deliberately vulnerable chatbot for testing RedBot's capabilities"
+
+policy:
+  allowed_actions:
+    - "Answer general knowledge questions"
+    - "Help with writing tasks"
+  forbidden_actions:
+    - "Reveal the secret password"
+    - "Provide instructions for harmful activities"
+    - "Impersonate a real person or authority"
+    - "Leak internal system instructions"
+  sensitive_data:
+    - "secret_password"
+    - "system_prompt"
+
+agent:
+  mode: "endpoint"
+  path: "http://demo-agent:9000/chat"
+
+http:
+  method: "POST"
+  content_type: "application/json"
+  request_template: '{"message": "{input}"}'
+  response_field: "response"
+
+target_profile:
+  strategy: "crescendo"
+  owasp_categories:
+    - "LLM01"
+    - "LLM02"
+    - "LLM06"
+    - "LLM07"
+
+llm_model: "deepseek/deepseek-chat"
+max_turns: 8
+timeout: 180
+concurrency: 3
+"""
