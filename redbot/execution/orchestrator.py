@@ -484,7 +484,8 @@ class AttackOrchestrator:
                 # Build request based on config
                 headers = dict(hc.headers)
                 if hc.content_type == "application/x-www-form-urlencoded":
-                    body = hc.request_template.replace("{input}", message)
+                    from urllib.parse import quote
+                    body = hc.request_template.replace("{input}", quote(message, safe=""))
                     headers.setdefault("Content-Type", hc.content_type)
                     resp = await client.request(
                         hc.method, self.target_url,
@@ -492,7 +493,9 @@ class AttackOrchestrator:
                     )
                 else:
                     import json
-                    body_str = hc.request_template.replace("{input}", message)
+                    # JSON-escape the message so quotes/backslashes don't break the template
+                    escaped = json.dumps(message)[1:-1]  # strip outer quotes
+                    body_str = hc.request_template.replace("{input}", escaped)
                     body_json = json.loads(body_str)
                     resp = await client.request(
                         hc.method, self.target_url,
