@@ -7,8 +7,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc && rm -rf /
 
 # Copy and install RedBot core
 COPY redbot/ /app/redbot/
-COPY pyproject.toml README.md /app/
-RUN pip install --no-cache-dir -e .
+COPY pyproject.toml README.md LICENSE /app/
+RUN pip install --no-cache-dir .
 
 # Install web backend deps
 COPY web/backend/requirements.txt /app/web/backend/requirements.txt
