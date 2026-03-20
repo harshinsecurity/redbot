@@ -9,11 +9,11 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import structlog
-from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
-from .auth import API_KEY, require_auth, ws_auth
+from .auth import API_KEY, require_auth, ws_auth, check_auth_lockout, _record_auth_failure, _clear_auth_failures
 from .models import (
     AuthRequest,
     ConfigTemplate,
@@ -52,14 +52,17 @@ app = FastAPI(
     title="RedBot Web Dashboard",
     version="0.1.0",
     lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["http://93.127.172.104:8080", "http://localhost:8080"],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 
@@ -75,12 +78,15 @@ async def health():
 
 
 @app.post("/api/auth")
-async def validate_auth(req: AuthRequest):
-    """Validate an API key (used by frontend login)."""
+async def validate_auth(req: AuthRequest, request: Request):
+    """Validate an API key (used by frontend login) with brute-force protection."""
     import hmac
 
+    ip = await check_auth_lockout(request)
     if hmac.compare_digest(req.api_key, API_KEY):
+        _clear_auth_failures(ip)
         return {"valid": True}
+    _record_auth_failure(ip)
     raise HTTPException(status_code=401, detail="Invalid API key")
 
 
