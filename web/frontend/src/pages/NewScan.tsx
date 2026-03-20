@@ -110,7 +110,7 @@ function buildYaml(f: ScanForm): string {
   lines.push('http:');
   lines.push(`  method: "${f.httpMethod}"`);
   lines.push(`  content_type: "${f.contentType}"`);
-  lines.push(`  request_template: '${f.requestTemplate}'`);
+  lines.push(`  request_template: "${esc(f.requestTemplate)}"`);
   lines.push(`  response_field: "${esc(f.responseField)}"`);
   lines.push('');
   lines.push('target_profile:');
@@ -159,7 +159,7 @@ function parseYamlToForm(yaml: string): Partial<ScanForm> {
       targetUrl: get('path'),
       httpMethod: get('method') || 'POST',
       contentType: get('content_type') || 'application/json',
-      requestTemplate: (yaml.match(/request_template:\s*'([^']+)'/)?.[1]) || '{"message": "{input}"}',
+      requestTemplate: (yaml.match(/request_template:\s*['"]([^'"]+)['"]/)?.[1]) || '{"message": "{input}"}',
       responseField: get('response_field') || 'response',
       llmModel: get('llm_model') || 'deepseek/deepseek-chat',
       maxTurns: parseInt(get('max_turns')) || 10,

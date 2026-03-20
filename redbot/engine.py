@@ -54,6 +54,9 @@ class RedBotEngine:
         self._analyzer = None
         self._handle: AgentHandle | None = None
         self.asr_tracker = ASRTracker()
+        # Partial results accumulated during execution
+        self._attack_plans: list[AttackPlan] = []
+        self._attack_results: list[AttackResult] = []
 
     # ── public API ────────────────────────────────────────────────────────
 
@@ -73,7 +76,16 @@ class RedBotEngine:
             logger.error("Scan timed out after %ds", self.config.timeout)
             if on_status:
                 on_status("Scan timed out — returning partial results")
-            return ScanResult(config=self.config)
+            # Return whatever we collected so far
+            summary = self._build_summary_with_asr(
+                self._attack_results, [], self._attack_plans,
+            )
+            return ScanResult(
+                config=self.config,
+                attack_plans=self._attack_plans,
+                attack_results=self._attack_results,
+                summary=summary,
+            )
         finally:
             self._cleanup()
 
@@ -95,6 +107,8 @@ class RedBotEngine:
         # 1b. Generate plugin-based attack plans
         plugin_plans = self._generate_plugin_plans()
         attack_plans.extend(plugin_plans)
+        # Store plans for partial-result recovery on timeout
+        self._attack_plans = attack_plans
         logger.info(
             "generated_attack_plans",
             llm_plans=len(attack_plans) - len(plugin_plans),
@@ -186,6 +200,9 @@ class RedBotEngine:
 
             if on_attack_done:
                 on_attack_done(idx, len(attack_plans), result)
+
+            # Store result immediately for partial-result recovery on timeout
+            self._attack_results.append(result)
 
             return result
 

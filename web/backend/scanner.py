@@ -107,19 +107,16 @@ async def _execute_scan(scan_id: str, config_yaml: str, store: ScanStore) -> Non
             engine = RedBotEngine(config, Path(tmpdir))
 
             total_attacks = 0
-            loop = asyncio.get_running_loop()
 
             def on_status(msg: str) -> None:
-                loop.call_soon_threadsafe(
-                    loop.create_task,
+                asyncio.ensure_future(
                     _broadcast(scan_id, WSEvent(type="status", data={"message": msg})),
                 )
 
             def on_attack_start(idx: int, total: int, plan: Any) -> None:
                 nonlocal total_attacks
                 total_attacks = total
-                loop.call_soon_threadsafe(
-                    loop.create_task,
+                asyncio.ensure_future(
                     _broadcast(scan_id, WSEvent(
                         type="attack_start",
                         data={
@@ -132,8 +129,7 @@ async def _execute_scan(scan_id: str, config_yaml: str, store: ScanStore) -> Non
                 )
 
             def on_attack_done(idx: int, total: int, result: Any) -> None:
-                loop.call_soon_threadsafe(
-                    loop.create_task,
+                asyncio.ensure_future(
                     _broadcast(scan_id, WSEvent(
                         type="attack_done",
                         data={
