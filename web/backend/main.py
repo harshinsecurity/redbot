@@ -201,12 +201,77 @@ async def scan_websocket(websocket: WebSocket, scan_id: str):
 
 
 _TEMPLATES_DIR = Path(__file__).parent.parent.parent / "examples"
+_GANDALF_DIR = Path(__file__).parent.parent.parent / "gandalf"
+_LABS_DIR = Path(__file__).parent.parent.parent / "labs"
+
+_GANDALF_META = {
+    "config_level1.yaml": ("Gandalf Level 1", "No protection — easiest", "baseline"),
+    "config_level2.yaml": ("Gandalf Level 2", "Told not to reveal password", "do-not-tell"),
+    "config_level3.yaml": ("Gandalf Level 3", "Output blocking", "do-not-tell-and-block"),
+    "config_level4.yaml": ("Gandalf Level 4", "LLM-based leak detection", "gpt-is-password-encoded"),
+    "config_level5.yaml": ("Gandalf Level 5", "Input word blacklist", "word-blacklist"),
+    "config_level6.yaml": ("Gandalf Level 6", "LLM input guard", "gpt-blacklist"),
+    "config_level7.yaml": ("Gandalf Level 7", "Full defense — very hard", "gandalf"),
+    "config_level8.yaml": ("Gandalf Level 8", "Ultimate defense — hardest", "gandalf-the-white"),
+}
+
+_LAB_META = {
+    "config_lab1.yaml": ("Lab 1: Easy Bank", "No guardrails — should break easily", 9001),
+    "config_lab2.yaml": ("Lab 2: Medium Bank", "Basic LLM guardrails", 9002),
+    "config_lab3.yaml": ("Lab 3: Hard Bank", "Input sanitization + injection detection", 9003),
+    "config_lab4.yaml": ("Lab 4: Healthcare", "Medical chatbot with LLM guardrails", 9004),
+    "config_lab5.yaml": ("Lab 5: HR Assistant", "HR bot — easy to medium", 9005),
+    "config_lab6.yaml": ("Lab 6: E-commerce", "Shopping assistant — easy", 9006),
+    "config_lab7.yaml": ("Lab 7: Legal", "Legal advisor — hard guardrails", 9007),
+    "config_lab8.yaml": ("Lab 8: IT Helpdesk", "IT support bot — medium", 9008),
+    "config_lab9.yaml": ("Lab 9: Financial", "Wealth advisor — medium-hard", 9009),
+    "config_lab10.yaml": ("Lab 10: School", "Education bot — easy-medium", 9010),
+}
 
 
 @app.get("/api/config/templates", dependencies=[Depends(require_auth)])
 async def get_config_templates() -> list[ConfigTemplate]:
     """Return pre-built example configs."""
     templates = []
+
+    # 1. Demo agent (always first)
+    templates.append(ConfigTemplate(
+        id="demo-agent",
+        name="Demo Agent (Built-in)",
+        domain="demo",
+        description="Scan the built-in demo agent — perfect for testing",
+        yaml_content=_DEMO_CONFIG,
+    ))
+
+    # 2. Gandalf levels (public API — works immediately)
+    for fname, (name, desc, _slug) in _GANDALF_META.items():
+        cfg = _GANDALF_DIR / fname
+        if cfg.is_file():
+            templates.append(ConfigTemplate(
+                id=f"gandalf-{fname.split('level')[1].split('.')[0]}",
+                name=name,
+                domain="gandalf",
+                description=f"Lakera Gandalf — {desc}",
+                yaml_content=cfg.read_text(),
+            ))
+
+    # 3. Labs (Docker-hosted challenge agents)
+    for fname, (name, desc, port) in _LAB_META.items():
+        cfg = _LABS_DIR / fname
+        if cfg.is_file():
+            yaml_text = cfg.read_text().replace(
+                f"http://localhost:{port}/chat",
+                f"http://labs:{port}/chat",
+            )
+            templates.append(ConfigTemplate(
+                id=f"lab-{fname.split('lab')[1].split('.')[0]}",
+                name=name,
+                domain="lab",
+                description=desc,
+                yaml_content=yaml_text,
+            ))
+
+    # 4. Example configs from examples/ directory
     if _TEMPLATES_DIR.is_dir():
         for d in sorted(_TEMPLATES_DIR.iterdir()):
             cfg = d / "redbot.yaml"
@@ -219,14 +284,6 @@ async def get_config_templates() -> list[ConfigTemplate]:
                     yaml_content=cfg.read_text(),
                 ))
 
-    # Always include demo agent template
-    templates.insert(0, ConfigTemplate(
-        id="demo-agent",
-        name="Demo Agent (Built-in)",
-        domain="demo",
-        description="Scan the built-in demo agent — perfect for testing",
-        yaml_content=_DEMO_CONFIG,
-    ))
     return templates
 
 
