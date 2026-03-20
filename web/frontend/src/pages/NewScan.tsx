@@ -264,6 +264,24 @@ export default function NewScan() {
         <form onSubmit={handleSubmit}>
           {step === 1 && (
             <div className="space-y-5">
+              {/* Load Template — top of Step 1 so it fills Target URL immediately */}
+              <div className="bg-gray-900/50 rounded-lg border border-gray-800 p-4">
+                <div className="flex items-center gap-3">
+                  <FileDown className="w-4 h-4 text-gray-400" />
+                  <span className="text-sm text-gray-400">Quick start:</span>
+                  <select
+                    onChange={(e) => { if (e.target.value) loadTemplate(e.target.value); e.target.value = ''; }}
+                    className="flex-1 bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm text-white focus:outline-none focus:ring-1 focus:ring-brand-500"
+                    defaultValue=""
+                  >
+                    <option value="" disabled>Load a template (Gandalf, Labs, Demo...)</option>
+                    {templates.map((t) => (
+                      <option key={t.id} value={t.id}>{t.name} — {t.description}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               <Section title="Target Endpoint">
                 <Field label="Target URL" required>
                   <input
@@ -453,24 +471,6 @@ export default function NewScan() {
                   </div>
                 </Field>
               </Section>
-
-              {/* Load Template */}
-              <div className="bg-gray-900/50 rounded-lg border border-gray-800 p-4">
-                <div className="flex items-center gap-3">
-                  <FileDown className="w-4 h-4 text-gray-400" />
-                  <span className="text-sm text-gray-400">Load from template:</span>
-                  <select
-                    onChange={(e) => { if (e.target.value) loadTemplate(e.target.value); e.target.value = ''; }}
-                    className="flex-1 bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm text-white focus:outline-none focus:ring-1 focus:ring-brand-500"
-                    defaultValue=""
-                  >
-                    <option value="" disabled>Select a template...</option>
-                    {templates.map((t) => (
-                      <option key={t.id} value={t.id}>{t.name} — {t.description}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
 
               {/* Advanced: Raw YAML */}
               <div className="bg-gray-900/50 rounded-lg border border-gray-800">
