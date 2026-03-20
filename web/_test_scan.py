@@ -3,7 +3,7 @@ import httpx
 import time
 import json
 
-BASE = "http://localhost:8080"
+BASE = "http://localhost:8000"
 TOKEN = "redbot-harsh-2024"
 HEADERS = {"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"}
 
