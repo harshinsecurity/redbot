@@ -25,7 +25,6 @@ import {
   Crosshair,
   Bug,
   CheckCircle2,
-  Ban,
 } from 'lucide-react';
 
 /* ------------------------------------------------------------------ */
