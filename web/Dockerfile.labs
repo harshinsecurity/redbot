@@ -1,0 +1,10 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+RUN pip install --no-cache-dir flask httpx gunicorn
+
+COPY labs/ /app/labs/
+COPY web/labs_runner.py /app/labs_runner.py
+
+CMD ["python", "labs_runner.py"]

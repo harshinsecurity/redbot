@@ -38,6 +38,14 @@ services:
       dockerfile: web/Dockerfile.demo-agent
     restart: unless-stopped
 
+  # ── Labs (10 Flask challenge agents on ports 9001-9010) ─────────────
+  labs:
+    build:
+      context: ..
+      dockerfile: web/Dockerfile.labs
+    env_file: .env
+    restart: unless-stopped
+
   # ── Redis ───────────────────────────────────────────────────────────
   redis:
     image: redis:7-alpine
