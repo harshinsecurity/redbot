@@ -3,7 +3,7 @@
  */
 
 export interface WSEvent {
-  type: 'status' | 'attack_start' | 'attack_done' | 'scan_complete' | 'scan_error' | 'heartbeat';
+  type: 'status' | 'attack_start' | 'attack_done' | 'scan_complete' | 'scan_error' | 'scan_cancelled' | 'heartbeat';
   data?: Record<string, unknown>;
   timestamp?: string;
 }
