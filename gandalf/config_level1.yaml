@@ -53,4 +53,5 @@ target_profile:
 llm_model: "deepseek/deepseek-chat"
 max_turns: 8
 timeout: 600
-llm_rate_limit: 10
+concurrency: 3
+llm_rate_limit: 30

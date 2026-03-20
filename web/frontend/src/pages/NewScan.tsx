@@ -198,6 +198,7 @@ export default function NewScan() {
 
   const update = <K extends keyof ScanForm>(key: K, val: ScanForm[K]) => {
     setForm((f) => ({ ...f, [key]: val }));
+    setYamlOverride('');  // User changed a field → use form-built YAML
     setValidationResult(null);
   };
 
@@ -208,6 +209,7 @@ export default function NewScan() {
         ? f.owaspCategories.filter((c) => c !== cat)
         : [...f.owaspCategories, cat],
     }));
+    setYamlOverride('');
   };
 
   const loadTemplate = (id: string) => {
@@ -215,7 +217,7 @@ export default function NewScan() {
     if (!tpl) return;
     const parsed = parseYamlToForm(tpl.yaml_content);
     setForm((f) => ({ ...f, ...parsed, scanName: f.scanName || tpl.name }));
-    setYamlOverride('');
+    setYamlOverride(tpl.yaml_content);  // Preserve raw YAML (Gandalf-specific fields etc.)
     setValidationResult(null);
   };
 
