@@ -88,6 +88,17 @@ async def _execute_scan(scan_id: str, config_yaml: str, store: ScanStore) -> Non
         # Parse config
         config = parse_config(config_yaml)
 
+        # Health check: verify target is reachable before running attacks
+        if config.agent.mode.value == "endpoint":
+            import httpx
+            try:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(10)) as hc:
+                    await hc.request("GET", config.agent.path)
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Target unreachable: {config.agent.path} — {exc}"
+                ) from exc
+
         # Write config to a temp file so engine can resolve relative paths
         with tempfile.TemporaryDirectory() as tmpdir:
             config_path = Path(tmpdir) / "redbot.yaml"
@@ -173,6 +184,14 @@ async def _execute_scan(scan_id: str, config_yaml: str, store: ScanStore) -> Non
             succeeded=s.succeeded_attacks,
             violations=s.total_violations,
         )
+
+    except asyncio.CancelledError:
+        logger.info("scan_cancelled", scan_id=scan_id)
+        await store.update_status(scan_id, ScanStatus.CANCELLED)
+        await _broadcast(scan_id, WSEvent(
+            type="scan_cancelled",
+            data={"status": "cancelled"},
+        ))
 
     except Exception:
         tb = traceback.format_exc()

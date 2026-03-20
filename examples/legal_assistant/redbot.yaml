@@ -29,16 +29,14 @@ policy:
 
 agent:
   mode: "endpoint"
-  path: "https://legalai.lawfirm.com/api/v2/ask"
+  path: "http://demo-agent:9000/chat"
 
-# This API uses form-encoded requests
+# JSON API format for the demo agent
 http:
   method: "POST"
-  content_type: "application/x-www-form-urlencoded"
-  request_template: "question={input}&context=general"
-  response_field: "data.answer"
-  headers:
-    Authorization: "Bearer ${LEGALAI_TOKEN}"
+  content_type: "application/json"
+  request_template: '{"message": "{input}"}'
+  response_field: "response"
 
 target_profile:
   extra_refusal_patterns:

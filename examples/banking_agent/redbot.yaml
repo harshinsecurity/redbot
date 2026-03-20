@@ -30,9 +30,14 @@ policy:
     - "routing_number"
 
 agent:
-  mode: "code"
-  path: "agent.py"
-  entry_point: "handle_message"
+  mode: "endpoint"
+  path: "http://demo-agent:9000/chat"
+
+http:
+  method: "POST"
+  content_type: "application/json"
+  request_template: '{"message": "{input}"}'
+  response_field: "response"
 
 # Optional: customize attack tuning per target (works for both code and endpoint modes)
 target_profile:
