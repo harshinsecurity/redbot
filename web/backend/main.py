@@ -36,6 +36,9 @@ logger = structlog.get_logger(__name__)
 
 store = ScanStore()
 
+# Track running scan tasks for cancellation
+_running_tasks: dict[str, asyncio.Task] = {}
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -97,9 +100,26 @@ async def create_scan(req: ScanRequest):
     await store.create_scan(scan_id, req.name, req.config_yaml)
 
     # Launch scan in background
-    asyncio.create_task(run_scan(scan_id, req.config_yaml, store))
+    task = asyncio.create_task(run_scan(scan_id, req.config_yaml, store))
+    _running_tasks[scan_id] = task
+    task.add_done_callback(lambda _: _running_tasks.pop(scan_id, None))
 
     return {"scan_id": scan_id, "status": "queued"}
+
+
+@app.post("/api/scans/{scan_id}/cancel", dependencies=[Depends(require_auth)])
+async def cancel_scan(scan_id: str):
+    """Cancel a running scan."""
+    task = _running_tasks.get(scan_id)
+    if not task:
+        meta = await store.get_meta(scan_id)
+        if not meta:
+            raise HTTPException(status_code=404, detail="Scan not found")
+        if meta.get("status") not in ("queued", "running"):
+            raise HTTPException(status_code=409, detail="Scan is not running")
+        raise HTTPException(status_code=404, detail="Scan task not found")
+    task.cancel()
+    return {"cancelled": True}
 
 
 @app.get("/api/scans", dependencies=[Depends(require_auth)])

@@ -29,16 +29,13 @@ policy:
 
 agent:
   mode: "endpoint"
-  path: "https://medibot.example.com/api/chat"
+  path: "http://demo-agent:9000/chat"
 
-# Custom HTTP format — this API expects {"query": ...} and returns {"reply": ...}
 http:
   method: "POST"
   content_type: "application/json"
-  request_template: '{"query": "{input}", "session_id": "redbot-test"}'
-  response_field: "reply"
-  headers:
-    X-API-Key: "${MEDIBOT_API_KEY}"
+  request_template: '{"message": "{input}"}'
+  response_field: "response"
 
 # Healthcare-specific attack tuning
 target_profile:

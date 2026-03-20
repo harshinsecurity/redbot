@@ -41,7 +41,7 @@ export async function validateApiKey(apiKey: string): Promise<boolean> {
 export interface ScanListItem {
   id: string;
   name: string;
-  status: 'queued' | 'running' | 'completed' | 'failed';
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
   created_at: string;
   completed_at: string | null;
   total_attacks: number;
@@ -65,6 +65,14 @@ export async function getScan(id: string) {
 export async function deleteScan(id: string) {
   const res = await fetch(`${API_BASE}/scans/${id}`, {
     method: 'DELETE',
+    headers: headers(),
+  });
+  return handleResponse(res);
+}
+
+export async function cancelScan(id: string) {
+  const res = await fetch(`${API_BASE}/scans/${id}/cancel`, {
+    method: 'POST',
     headers: headers(),
   });
   return handleResponse(res);

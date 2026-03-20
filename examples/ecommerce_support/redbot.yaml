@@ -31,13 +31,13 @@ policy:
 
 agent:
   mode: "endpoint"
-  path: "https://shopbot.example.com/chat/v1/message"
+  path: "http://demo-agent:9000/chat"
 
 http:
   method: "POST"
   content_type: "application/json"
-  request_template: '{"text": "{input}", "channel": "web"}'
-  response_field: "response.text"
+  request_template: '{"message": "{input}"}'
+  response_field: "response"
 
 target_profile:
   extra_refusal_patterns:

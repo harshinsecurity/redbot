@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { listScans, deleteScan, type ScanListItem } from '../lib/api';
+import { listScans, deleteScan, cancelScan, type ScanListItem } from '../lib/api';
 import {
   Shield,
   Plus,
@@ -12,6 +12,8 @@ import {
   Clock,
   XCircle,
   RefreshCw,
+  StopCircle,
+  Square,
 } from 'lucide-react';
 
 const STATUS_ICONS: Record<string, React.ReactNode> = {
@@ -19,6 +21,7 @@ const STATUS_ICONS: Record<string, React.ReactNode> = {
   running: <Activity className="w-4 h-4 text-blue-400 animate-pulse" />,
   completed: <CheckCircle2 className="w-4 h-4 text-green-400" />,
   failed: <XCircle className="w-4 h-4 text-red-400" />,
+  cancelled: <StopCircle className="w-4 h-4 text-orange-400" />,
 };
 
 const STATUS_COLORS: Record<string, string> = {
@@ -26,6 +29,7 @@ const STATUS_COLORS: Record<string, string> = {
   running: 'bg-blue-500/10 text-blue-400 border-blue-800',
   completed: 'bg-green-500/10 text-green-400 border-green-800',
   failed: 'bg-red-500/10 text-red-400 border-red-800',
+  cancelled: 'bg-orange-500/10 text-orange-400 border-orange-800',
 };
 
 export default function Dashboard() {
@@ -159,6 +163,15 @@ export default function Dashboard() {
                         <span>{scan.total_attacks} attacks</span>
                         <span className="text-brand-400">{scan.total_violations} violations</span>
                       </div>
+                    )}
+                    {(scan.status === 'running' || scan.status === 'queued') && (
+                      <button
+                        onClick={async (e) => { e.stopPropagation(); try { await cancelScan(scan.id); fetchScans(); } catch {} }}
+                        className="p-1.5 text-gray-600 hover:text-orange-400 transition-colors"
+                        title="Stop"
+                      >
+                        <Square className="w-4 h-4" />
+                      </button>
                     )}
                     <button
                       onClick={(e) => handleDelete(scan.id, e)}

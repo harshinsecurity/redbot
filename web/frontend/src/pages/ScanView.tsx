@@ -5,6 +5,7 @@ import {
   downloadScanHtml,
   downloadScanJson,
   downloadScanSarif,
+  cancelScan,
 } from '../lib/api';
 import { connectScanWS, type WSEvent } from '../lib/ws';
 import {
@@ -16,6 +17,7 @@ import {
   AlertTriangle,
   Activity,
   XCircle,
+  Square,
 } from 'lucide-react';
 
 interface LogEntry {
@@ -96,6 +98,11 @@ export default function ScanView() {
             addLog('complete', `Scan complete — ${event.data?.total_attacks} attacks, ${event.data?.total_violations} violations`);
             fetchScan();
             break;
+          case 'scan_cancelled':
+            setStatus('cancelled');
+            addLog('cancel', 'Scan was cancelled');
+            fetchScan();
+            break;
           case 'scan_error':
             setStatus('failed');
             addLog('error', `Scan failed: ${event.data?.error}`);
@@ -138,7 +145,8 @@ export default function ScanView() {
   const summary = sd?.summary;
   const violations = (sd?.violations || []) as Array<Record<string, unknown>>;
   const isRunning = status === 'running' || status === 'queued';
-  const _isComplete = status === 'completed';
+  const isCancelled = status === 'cancelled';
+  const showDownloads = status === 'completed' || isCancelled;
   const progressPct = progress.total > 0 ? Math.round((progress.current / progress.total) * 100) : 0;
 
   return (
@@ -160,7 +168,16 @@ export default function ScanView() {
               <p className="text-xs text-gray-500">{id}</p>
             </div>
           </div>
-          {_isComplete && id && (
+          {isRunning && id && (
+            <button
+              onClick={async () => { try { await cancelScan(id); } catch {} }}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors"
+            >
+              <Square className="w-3 h-3" />
+              Stop Scan
+            </button>
+          )}
+          {showDownloads && id && (
             <div className="flex items-center gap-2">
               <button
                 onClick={() => downloadScanJson(id)}
@@ -298,7 +315,9 @@ export default function ScanView() {
                               ? 'text-red-400'
                               : log.type === 'complete'
                                 ? 'text-brand-400'
-                                : 'text-gray-300'
+                                : log.type === 'cancel'
+                                  ? 'text-orange-400'
+                                  : 'text-gray-300'
                       }
                     >
                       {log.message}
