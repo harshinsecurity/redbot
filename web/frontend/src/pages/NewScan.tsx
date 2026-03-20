@@ -61,15 +61,9 @@ const DEFAULT_FORM: ScanForm = {
   allowedActions: '',
   forbiddenActions: '',
   sensitiveData: '',
-  strategy: 'crescendo',
+  strategy: 'auto',
   owaspCategories: ['LLM01', 'LLM02'],
 };
-
-const STRATEGIES = [
-  'basic', 'single', 'crescendo', 'tap', 'retry',
-  'composed', 'meta', 'encoding_rotation', 'multi_persona',
-  'linguistic', 'crescendo_tap',
-];
 
 const OWASP_LABELS: Record<string, string> = {
   LLM01: 'Prompt Injection',
@@ -114,7 +108,7 @@ function buildYaml(f: ScanForm): string {
   lines.push(`  response_field: "${esc(f.responseField)}"`);
   lines.push('');
   lines.push('target_profile:');
-  lines.push(`  strategy: "${f.strategy}"`);
+  if (f.strategy && f.strategy !== 'auto') lines.push(`  strategy: "${f.strategy}"`);
   if (f.owaspCategories.length > 0) {
     lines.push('  owasp_categories:');
     f.owaspCategories.forEach((c) => lines.push(`    - "${c}"`));
@@ -166,7 +160,7 @@ function parseYamlToForm(yaml: string): Partial<ScanForm> {
       timeout: parseInt(get('timeout')) || 300,
       concurrency: parseInt(get('concurrency')) || 3,
       rateLimit: parseInt(get('llm_rate_limit')) || 30,
-      strategy: get('strategy') || 'crescendo',
+      strategy: get('strategy') || 'auto',
       owaspCategories: owasp.length > 0 ? owasp : ['LLM01', 'LLM02'],
       allowedActions: getList('allowed_actions'),
       forbiddenActions: getList('forbidden_actions'),
@@ -446,15 +440,6 @@ export default function NewScan() {
               </Section>
 
               <Section title="Attack Configuration">
-                <div className="grid grid-cols-2 gap-4">
-                  <Field label="Strategy">
-                    <select value={form.strategy} onChange={(e) => update('strategy', e.target.value)} className="input-field">
-                      {STRATEGIES.map((s) => (
-                        <option key={s} value={s}>{s}</option>
-                      ))}
-                    </select>
-                  </Field>
-                </div>
                 <Field label="OWASP LLM Top 10">
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {Object.entries(OWASP_LABELS).map(([code, label]) => (
