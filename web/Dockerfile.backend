@@ -19,6 +19,7 @@ COPY web/backend/ /app/web/backend/
 COPY examples/ /app/examples/
 COPY gandalf/ /app/gandalf/
 COPY labs/ /app/labs/
+COPY crucible/ /app/crucible/
 
 ENV PYTHONUNBUFFERED=1
 
