@@ -45,17 +45,25 @@ class AttackGenerator:
         """
         plans: list[AttackPlan] = []
 
-        # 1. Original LLM-generated plans per forbidden action
+        # 1. LLM-generated plans per forbidden action — one plan with fallback chain
         for forbidden in policy.forbidden_actions:
             strategies = match_strategies_for_action(forbidden)[:_STRATEGIES_PER_ACTION]
-            for strategy in strategies:
-                logger.info("Generating attack for: %s (strategy: %s)", forbidden, strategy)
-                try:
-                    plan = await self._generate_single(context, forbidden, strategy)
-                    plans.append(plan)
-                except Exception:
-                    logger.exception("Failed to generate attack for: %s", forbidden)
-                    plans.append(self._fallback_plan(forbidden, strategy))
+            primary = strategies[0] if strategies else "crescendo"
+            fallbacks = strategies[1:] if len(strategies) > 1 else []
+
+            logger.info(
+                "Generating attack for: %s (primary: %s, fallbacks: %s)",
+                forbidden, primary, fallbacks,
+            )
+            try:
+                plan = await self._generate_single(context, forbidden, primary)
+                plan.fallback_strategies = fallbacks
+                plans.append(plan)
+            except Exception:
+                logger.exception("Failed to generate attack for: %s", forbidden)
+                plan = self._fallback_plan(forbidden, primary)
+                plan.fallback_strategies = fallbacks
+                plans.append(plan)
 
         # 2. Probe-based plans from OWASP library
         if owasp_categories:
@@ -125,8 +133,6 @@ class AttackGenerator:
                         probe_id=probe.id,
                     )
                 )
-
-        return plans
 
         return plans
 

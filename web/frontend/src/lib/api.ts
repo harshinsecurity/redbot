@@ -109,6 +109,27 @@ export async function validateConfig(configYaml: string) {
   return handleResponse(res);
 }
 
+export interface ConverterInfo {
+  name: string;
+  category: string;
+  description: string;
+}
+
+export async function getConverters(): Promise<ConverterInfo[]> {
+  const res = await fetch(`${API_BASE}/config/converters`, { headers: headers() });
+  return handleResponse(res);
+}
+
+export interface StrategyInfo {
+  name: string;
+  description: string;
+}
+
+export async function getStrategies(): Promise<StrategyInfo[]> {
+  const res = await fetch(`${API_BASE}/config/strategies`, { headers: headers() });
+  return handleResponse(res);
+}
+
 export function getScanHtmlUrl(id: string): string {
   return `${API_BASE}/scans/${id}/html`;
 }

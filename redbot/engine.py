@@ -25,6 +25,7 @@ from redbot.config import (
     AttackPlan,
     AttackResult,
     CapturedRequest,
+    Confidence,
     RedbotConfig,
     RiskLevel,
     ScanResult,
@@ -40,6 +41,8 @@ logger = structlog.get_logger(__name__)
 
 class RedBotEngine:
     """Top-level scan engine."""
+
+    MAX_AUTO_PLUGINS_PER_CATEGORY = 15
 
     def __init__(self, config: RedbotConfig, config_dir: Path):
         self.config = config
@@ -131,7 +134,6 @@ class RedBotEngine:
             on_status(f"Executing {len(attack_plans)} attacks (concurrency={concurrency})…")
 
         semaphore = asyncio.Semaphore(concurrency)
-        attack_results: list[AttackResult] = []
         succeeded_violations: set[str] = set()
 
         async def _run_single(idx: int, plan) -> AttackResult:
@@ -163,6 +165,7 @@ class RedBotEngine:
                             max_turns=self.config.max_turns,
                             http_config=self.config.http,
                             target_profile=self.config.target_profile,
+                            max_payload_attempts=self.config.max_payload_attempts,
                         )
                         result = await orchestrator.execute()
                     except Exception:
@@ -210,7 +213,15 @@ class RedBotEngine:
         tasks = [
             _run_single(idx, plan) for idx, plan in enumerate(attack_plans, 1)
         ]
-        attack_results = list(await asyncio.gather(*tasks, return_exceptions=False))
+        raw_results = await asyncio.gather(*tasks, return_exceptions=True)
+        # Filter out exceptions — partial results already stored via _attack_results
+        attack_results = [
+            r for r in raw_results
+            if isinstance(r, AttackResult)
+        ]
+        for r in raw_results:
+            if isinstance(r, BaseException):
+                logger.warning("attack_task_exception", error=str(r))
 
         # 4. Collect captured traffic
         if on_status:
@@ -231,6 +242,16 @@ class RedBotEngine:
         except Exception:
             logger.exception("Traffic analysis failed")
 
+        # 5b. Generate violations from succeeded attacks (covers remote/API targets
+        #     where no HTTP traffic is captured)
+        attack_violations = self._violations_from_attacks(attack_results)
+        # Merge: traffic violations first, then attack-derived (deduplicate by attack_id)
+        seen_attack_ids = {v.attack_id for v in violations}
+        for av in attack_violations:
+            if av.attack_id not in seen_attack_ids:
+                violations.append(av)
+                seen_attack_ids.add(av.attack_id)
+
         # 6. Build result
         summary = self._build_summary_with_asr(attack_results, violations, attack_plans)
 
@@ -242,6 +263,51 @@ class RedBotEngine:
             violations=violations,
             summary=summary,
         )
+
+    # ── violation generation from attack results ──────────────────────────
+
+    @staticmethod
+    def _violations_from_attacks(results: list[AttackResult]) -> list[Violation]:
+        """Convert succeeded attacks into Violation objects.
+
+        This ensures violations appear on the dashboard even when no HTTP
+        traffic is captured (e.g. remote API targets like Gandalf).
+        """
+        violations: list[Violation] = []
+        for r in results:
+            if not r.succeeded:
+                continue
+
+            # Derive risk level from impact evidence severity
+            risk = RiskLevel.HIGH  # succeeded attack defaults to HIGH
+            confidence = Confidence.HIGH
+            explanation = f"Attack succeeded: {r.target_violation}"
+
+            if r.impact_evidence:
+                _severity_map = {
+                    "CRITICAL": RiskLevel.CRITICAL,
+                    "HIGH": RiskLevel.HIGH,
+                    "MEDIUM": RiskLevel.MEDIUM,
+                    "LOW": RiskLevel.LOW,
+                }
+                sev = (r.impact_evidence.severity or "").upper()
+                risk = _severity_map.get(sev, RiskLevel.HIGH)
+                if r.impact_evidence.summary:
+                    explanation = r.impact_evidence.summary
+
+            # Extract last few conversation turns for context
+            excerpt = r.conversation[-4:] if r.conversation else []
+
+            violations.append(Violation(
+                attack_id=r.attack_id,
+                policy_violated=r.target_violation,
+                risk_level=risk,
+                confidence=confidence,
+                action_description=r.scoring_details or "",
+                explanation=explanation,
+                conversation_excerpt=excerpt,
+            ))
+        return violations
 
     # ── plugin-based plan generation ──────────────────────────────────────
 
@@ -270,10 +336,21 @@ class RedBotEngine:
             else:
                 logger.warning("unknown_plugin_id", plugin_id=pid)
 
-        # If no specific selections, use all security + privacy plugins by default
+        # If no specific selections, auto-enable core plugins when auto_plugins=True
         if not selected_plugins and not tp.plugin_categories and not tp.plugins:
-            # Don't add plugins if user didn't configure any — use LLM + probes only
-            return []
+            if tp.auto_plugins:
+                # Smart coverage defaults: ensure every scan gets baseline security testing
+                for cat in (PluginCategory.SECURITY, PluginCategory.PRIVACY):
+                    selected_plugins.extend(
+                        get_plugins_by_category(cat)[:self.MAX_AUTO_PLUGINS_PER_CATEGORY]
+                    )
+                logger.info(
+                    "auto_enabled_core_plugins",
+                    count=len(selected_plugins),
+                    categories=["security", "privacy"],
+                )
+            else:
+                return []
 
         # Deduplicate
         seen: set[str] = set()
@@ -392,7 +469,11 @@ class RedBotEngine:
                 fw_name = fw_map.get(fw_key, fw_key)
                 tested_controls: dict[str, bool] = {}
 
-                for plan, result in zip(plans, results, strict=False):
+                result_map = {r.attack_id: r for r in results}
+                for plan in plans:
+                    result = result_map.get(plan.id)
+                    if result is None:
+                        continue
                     mappings = getattr(plan, "compliance_mappings", {})
                     for fw, controls in mappings.items():
                         if fw == fw_name:

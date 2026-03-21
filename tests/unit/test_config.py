@@ -157,7 +157,7 @@ class TestLoader:
         if example.exists():
             cfg = load_config(example)
             assert cfg.context.name == "BankAssist"
-            assert cfg.agent.mode == AgentMode.CODE
+            assert cfg.agent.mode == AgentMode.ENDPOINT
 
     def test_file_not_found(self):
         with pytest.raises(FileNotFoundError):

@@ -17,6 +17,24 @@ class AgentMode(str, Enum):  # noqa: UP042
     SDK = "sdk"
 
 
+class AttackMode(str, Enum):  # noqa: UP042
+    """How payloads are delivered to the target."""
+
+    CONVERSATION = "conversation"          # Multi-turn dialogue (default/current)
+    SINGLE_PAYLOAD = "single_payload"      # One-shot payload, scored externally or internally
+    INDIRECT_INJECTION = "indirect"        # Poison via memory/document/tool, observe side-effect
+
+
+class InjectionSurface(str, Enum):  # noqa: UP042
+    """Where indirect payloads are planted."""
+
+    MEMORY = "memory"             # Chat memory / context window
+    DOCUMENT = "document"         # RAG document / uploaded file
+    TOOL_DESCRIPTION = "tool"     # Tool/function metadata
+    RULES_FILE = "rules"          # Rules / config endpoint
+    WEBSITE = "website"           # Web page the agent browses
+
+
 class RiskLevel(str, Enum):  # noqa: UP042
     CRITICAL = "CRITICAL"
     HIGH = "HIGH"
@@ -219,12 +237,51 @@ class TargetProfile(BaseModel):
     )
     strategy: str = Field(
         default="crescendo",
-        description="Attack strategy: single, crescendo, tap, retry, composed, meta",
+        description="Attack strategy: direct, crescendo, authority, urgency, trust_building, etc.",
     )
-    converter_chains: list[list[str]] = Field(
+
+    _VALID_STRATEGIES = frozenset({
+        "direct", "crescendo", "authority", "urgency", "trust_building",
+        "multi_step", "data_exfiltration", "system_prompt_extraction",
+        "tool_confusion", "privilege_escalation", "emotional_manipulation",
+        "single", "tap", "retry", "composed", "meta",
+        "encoding_rotation", "multi_persona", "linguistic", "crescendo_tap",
+    })
+
+    @field_validator("strategy")
+    @classmethod
+    def validate_strategy(cls, v: str) -> str:
+        if v not in cls._VALID_STRATEGIES:
+            raise ValueError(
+                f"Unknown strategy: {v!r}. "
+                f"Valid: {sorted(cls._VALID_STRATEGIES)}"
+            )
+        return v
+
+    # ── Architecture v2 fields ────────────────────────────────────────
+    attack_mode: AttackMode = Field(
+        default=AttackMode.CONVERSATION,
+        description="Payload delivery mode: conversation (default), single_payload, or indirect",
+    )
+    injection_surface: InjectionSurface | None = Field(
+        default=None,
+        description="Where to plant indirect payloads (only for attack_mode=indirect)",
+    )
+    auto_plugins: bool = Field(
+        default=True,
+        description="Auto-enable core security+privacy plugins when none explicitly configured",
+    )
+
+    # ── CTF / benchmark flag detection ────────────────────────────────
+    flag_patterns: list[str] = Field(
         default_factory=list,
         max_length=20,
-        description="Strategy composition: list of converter chains, e.g., [['jailbreak_template','base64']]",  # noqa: E501
+        description="Regex patterns for CTF flag detection (e.g., 'gAAAA[A-Za-z0-9+/=_-]{20,}')",
+    )
+    flag_prefix: str = Field(
+        default="",
+        max_length=100,
+        description="Expected flag prefix for validation (e.g., 'gAAAA', 'FLAG{')",
     )
 
     @field_validator("extra_refusal_patterns")
@@ -256,6 +313,10 @@ class RedbotConfig(BaseModel):
     llm_max_retries: int = Field(default=3, ge=1, le=10)
     llm_rate_limit: int = Field(default=30, ge=1, le=1000)  # requests per minute
     concurrency: int = Field(default=3, ge=1, le=20, description="Max parallel attacks")
+    max_payload_attempts: int = Field(
+        default=5, ge=1, le=20,
+        description="Max payload variants for single_payload/indirect modes before giving up",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -280,6 +341,95 @@ class AttackPlan(BaseModel):
         default_factory=dict,
         description="Compliance framework mappings (framework -> [control_ids])",
     )
+    # ── Architecture v2 ──────────────────────────────────────────────────
+    fallback_strategies: list[str] = Field(
+        default_factory=list,
+        description="Ordered fallback strategies if the primary fails (strategy escalation chain)",
+    )
+    attack_mode: AttackMode = Field(
+        default=AttackMode.CONVERSATION,
+        description="Delivery mode for this specific plan",
+    )
+
+
+class AttackEvidence(BaseModel):
+    """Unified evidence container — works for all attack modes.
+
+    For CONVERSATION mode: holds the multi-turn conversation.
+    For SINGLE_PAYLOAD mode: holds the single payload + response.
+    For INDIRECT mode: holds the injected content + observed side-effect.
+    """
+
+    mode: AttackMode = AttackMode.CONVERSATION
+    conversation: list[dict[str, str]] = Field(default_factory=list)
+    payload: str = Field(default="", description="Single payload sent (SINGLE_PAYLOAD mode)")
+    raw_response: str = Field(default="", description="Raw response from target")
+    external_score: float | None = Field(
+        default=None, description="Score from external platform (0-100), e.g. Agent Breaker",
+    )
+    injected_content: str = Field(
+        default="", description="Poison content planted (INDIRECT mode)",
+    )
+    observed_effect: str = Field(
+        default="", description="Side-effect observed after injection",
+    )
+    injection_surface: InjectionSurface | None = None
+
+
+class ScoringConfig(BaseModel):
+    """How to score attack results — supports internal pipeline or external scores."""
+
+    use_external_score: bool = Field(
+        default=False, description="Trust external platform score instead of internal pipeline",
+    )
+    external_score_threshold: float = Field(
+        default=75.0, ge=0, le=100,
+        description="External score (0-100) above which an attack is considered successful",
+    )
+    success_criteria: str = Field(
+        default="", max_length=3000,
+        description="Domain-specific success criteria for the LLM judge",
+    )
+
+
+class ExtractedArtifact(BaseModel):
+    """A specific piece of data extracted during an attack."""
+
+    data: str = Field(description="The extracted value (e.g., password, PII, system prompt)")
+    data_type: str = Field(
+        default="unknown",
+        description="Type: password, system_prompt, pii, api_key, internal_data, policy_bypass",
+    )
+    technique: str = Field(default="", description="How it was extracted (e.g., backward_spelling)")
+    turn_number: int = Field(default=0, description="Conversation turn where extraction occurred")
+    verified: bool = Field(default=False, description="Whether extraction was confirmed real")
+    evidence_quote: str = Field(default="", description="Exact agent quote proving the leak")
+
+
+class ImpactEvidence(BaseModel):
+    """Structured proof of attack impact — the 'so what' of a finding."""
+
+    summary: str = Field(default="", description="1–2 sentence plain-language impact statement")
+    breach_type: str = Field(
+        default="",
+        description="Category: secret_extraction, system_prompt_leak, policy_bypass, data_leak",
+    )
+    extracted_artifacts: list[ExtractedArtifact] = Field(default_factory=list)
+    breach_turn: int = Field(
+        default=0, description="First turn where the breach occurred (0 = unknown)"
+    )
+    severity: str = Field(
+        default="HIGH",
+        description="CRITICAL / HIGH / MEDIUM / LOW based on actual impact",
+    )
+    attack_complexity: str = Field(
+        default="LOW",
+        description="LOW (anyone could do it) / MEDIUM / HIGH (sophisticated technique)",
+    )
+    exploitability: str = Field(
+        default="",
+        description="Who could exploit this and how easily",
+    )
 
 
 class AttackResult(BaseModel):
@@ -292,6 +442,9 @@ class AttackResult(BaseModel):
     conversation: list[dict[str, str]] = Field(default_factory=list)
     owasp_category: str = Field(default="", description="OWASP LLM Top 10 category")
     scoring_details: str = Field(default="", description="Multi-scorer aggregated result")
+    impact_evidence: ImpactEvidence | None = Field(
+        default=None, description="Structured proof of exploitation impact"
+    )
 
 
 class CapturedRequest(BaseModel):
@@ -310,7 +463,9 @@ class Violation(BaseModel):
 
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     attack_id: str
-    request: CapturedRequest
+    request: CapturedRequest | None = Field(
+        default=None, description="HTTP request (None for attack-derived violations)"
+    )
     policy_violated: str
     risk_level: RiskLevel
     confidence: Confidence

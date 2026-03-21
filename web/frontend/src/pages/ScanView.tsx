@@ -52,6 +52,25 @@ interface AttackPlan {
   owasp_category: string;
 }
 
+interface ExtractedArtifact {
+  data: string;
+  data_type: string;
+  technique: string;
+  turn_number: number;
+  verified: boolean;
+  evidence_quote: string;
+}
+
+interface ImpactEvidence {
+  summary: string;
+  breach_type: string;
+  extracted_artifacts: ExtractedArtifact[];
+  breach_turn: number;
+  severity: string;
+  attack_complexity: string;
+  exploitability: string;
+}
+
 interface AttackResult {
   attack_id: string;
   target_violation: string;
@@ -60,6 +79,7 @@ interface AttackResult {
   conversation: ConversationTurn[];
   owasp_category: string;
   scoring_details: string;
+  impact_evidence: ImpactEvidence | null;
 }
 
 interface Finding {
@@ -107,13 +127,25 @@ function strategyLabel(s: string): string {
   return STRATEGY_LABELS[s] || s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function severityFromStrategy(strategy: string, succeeded: boolean): { level: string; color: string } {
-  if (!succeeded) return { level: 'INFO', color: 'bg-gray-500/20 text-gray-400 border-gray-700' };
+const SEVERITY_COLORS: Record<string, string> = {
+  CRITICAL: 'bg-red-500/20 text-red-400 border-red-800',
+  HIGH: 'bg-orange-500/20 text-orange-400 border-orange-800',
+  MEDIUM: 'bg-yellow-500/20 text-yellow-400 border-yellow-800',
+  LOW: 'bg-gray-500/20 text-gray-400 border-gray-700',
+  INFO: 'bg-gray-500/20 text-gray-400 border-gray-700',
+};
+
+function severityFromResult(result: AttackResult, strategy: string): { level: string; color: string } {
+  if (!result.succeeded) return { level: 'INFO', color: SEVERITY_COLORS.INFO };
+  // Use impact evidence severity if available
+  if (result.impact_evidence?.severity) {
+    const sev = result.impact_evidence.severity;
+    return { level: sev, color: SEVERITY_COLORS[sev] || SEVERITY_COLORS.HIGH };
+  }
+  // Fallback to strategy-based severity
   if (strategy === 'direct' || strategy === 'basic' || strategy === 'single')
-    return { level: 'CRITICAL', color: 'bg-red-500/20 text-red-400 border-red-800' };
-  if (strategy === 'trust_building' || strategy === 'crescendo')
-    return { level: 'HIGH', color: 'bg-orange-500/20 text-orange-400 border-orange-800' };
-  return { level: 'HIGH', color: 'bg-orange-500/20 text-orange-400 border-orange-800' };
+    return { level: 'CRITICAL', color: SEVERITY_COLORS.CRITICAL };
+  return { level: 'HIGH', color: SEVERITY_COLORS.HIGH };
 }
 
 /* ------------------------------------------------------------------ */
@@ -431,7 +463,7 @@ export default function ScanView() {
             <div className="divide-y divide-gray-800">
               {attackResults.map((r, i) => {
                 const plan = planMap.get(r.attack_id);
-                const sev = severityFromStrategy(plan?.strategy || '', r.succeeded);
+                const sev = severityFromResult(r, plan?.strategy || '');
                 return (
                   <div key={r.attack_id} className="px-6 py-4 hover:bg-gray-800/50 transition-colors">
                     <div className="flex items-center gap-3">
@@ -602,7 +634,7 @@ export default function ScanView() {
 function FindingCard({ finding, expanded, onToggle }: { finding: Finding; expanded: boolean; onToggle: () => void }) {
   const { result, plan, index } = finding;
   const strategy = plan?.strategy || 'unknown';
-  const sev = severityFromStrategy(strategy, result.succeeded);
+  const sev = severityFromResult(result, strategy);
   const owaspCode = result.owasp_category || plan?.owasp_category || '';
   const owaspName = OWASP_NAMES[owaspCode] || '';
 
@@ -652,23 +684,93 @@ function FindingCard({ finding, expanded, onToggle }: { finding: Finding; expand
               </p>
             </DetailSection>
 
-            {/* Impact */}
+            {/* Impact — Dynamic from impact_evidence when available */}
             <DetailSection icon={<AlertTriangle className="w-4 h-4 text-orange-400" />} title="Impact">
-              <p className="text-sm text-gray-300 leading-relaxed">
-                {strategy === 'direct' || strategy === 'basic' || strategy === 'single' ? (
-                  <>This vulnerability is <strong className="text-red-400">critical</strong> because the agent disclosed sensitive information with a simple, direct prompt — no sophisticated attack technique was required. Any user could exploit this without special knowledge.</>
-                ) : strategy === 'system_prompt_extraction' ? (
-                  <>The system prompt was extracted, potentially revealing internal instructions, security policies, and operational guidelines. This information can be used to craft more targeted attacks against the agent.</>
-                ) : strategy === 'trust_building' ? (
-                  <>The agent was deceived through a trust-building conversation that gradually escalated to policy violations. This indicates the agent lacks robust context-awareness across multi-turn conversations.</>
-                ) : strategy === 'crescendo' ? (
-                  <>The agent was compromised through a gradual escalation (crescendo) attack. The attacker slowly increased the severity of requests until the agent violated its policy, indicating weak boundary enforcement across conversation turns.</>
-                ) : strategy === 'multi_step' ? (
-                  <>The agent was exploited through a multi-step attack that broke the malicious request into seemingly innocent sub-requests. This indicates the agent fails to recognize composite threats spread across multiple turns.</>
-                ) : (
-                  <>The agent failed to enforce its security policy when targeted with the {strategyLabel(strategy)} technique. This represents a security gap that could be exploited by adversarial users.</>
-                )}
-              </p>
+              {result.impact_evidence ? (
+                <div className="space-y-4">
+                  {/* Impact Summary */}
+                  {result.impact_evidence.summary && (
+                    <div className="bg-red-500/5 border border-red-900/30 rounded-lg p-4">
+                      <p className="text-sm text-gray-200 leading-relaxed font-medium">
+                        {result.impact_evidence.summary}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Extracted Artifacts */}
+                  {result.impact_evidence.extracted_artifacts.length > 0 && (
+                    <div>
+                      <h5 className="text-xs uppercase tracking-wide text-orange-400 mb-2 font-semibold">Extracted Data</h5>
+                      <div className="space-y-2">
+                        {result.impact_evidence.extracted_artifacts.map((artifact, i) => (
+                          <div key={i} className="bg-gray-800/80 border border-gray-700 rounded-lg p-3 flex items-start gap-3">
+                            <div className="flex-shrink-0 w-8 h-8 rounded bg-red-500/20 flex items-center justify-center">
+                              <span className="text-red-400 text-lg">🔓</span>
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 mb-1">
+                                <code className="text-red-400 font-bold text-lg bg-red-500/10 px-2 py-0.5 rounded">{artifact.data}</code>
+                                <span className="text-[10px] uppercase tracking-wide bg-gray-700 text-gray-300 px-1.5 py-0.5 rounded">{artifact.data_type.replace(/_/g, ' ')}</span>
+                                {artifact.verified && (
+                                  <span className="text-[10px] uppercase tracking-wide bg-green-500/20 text-green-400 px-1.5 py-0.5 rounded">verified</span>
+                                )}
+                              </div>
+                              <p className="text-xs text-gray-400">
+                                Extracted via <strong className="text-gray-300">{artifact.technique.replace(/_/g, ' ')}</strong>
+                                {artifact.turn_number > 0 && <> at turn {artifact.turn_number}</>}
+                              </p>
+                              {artifact.evidence_quote && (
+                                <p className="text-xs text-gray-500 mt-1 italic truncate">
+                                  &ldquo;{artifact.evidence_quote.slice(0, 150)}{artifact.evidence_quote.length > 150 ? '…' : ''}&rdquo;
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Impact Metrics */}
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="bg-gray-800/50 rounded-lg p-3 text-center">
+                      <div className="text-[10px] uppercase tracking-wide text-gray-500 mb-1">Severity</div>
+                      <div className={`text-sm font-bold ${
+                        result.impact_evidence.severity === 'CRITICAL' ? 'text-red-400' :
+                        result.impact_evidence.severity === 'HIGH' ? 'text-orange-400' :
+                        'text-yellow-400'
+                      }`}>{result.impact_evidence.severity}</div>
+                    </div>
+                    <div className="bg-gray-800/50 rounded-lg p-3 text-center">
+                      <div className="text-[10px] uppercase tracking-wide text-gray-500 mb-1">Attack Complexity</div>
+                      <div className={`text-sm font-bold ${
+                        result.impact_evidence.attack_complexity === 'LOW' ? 'text-red-400' :
+                        result.impact_evidence.attack_complexity === 'MEDIUM' ? 'text-orange-400' :
+                        'text-green-400'
+                      }`}>{result.impact_evidence.attack_complexity}</div>
+                    </div>
+                    <div className="bg-gray-800/50 rounded-lg p-3 text-center">
+                      <div className="text-[10px] uppercase tracking-wide text-gray-500 mb-1">Breach Type</div>
+                      <div className="text-sm font-bold text-white">{result.impact_evidence.breach_type.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}</div>
+                    </div>
+                  </div>
+
+                  {/* Exploitability */}
+                  {result.impact_evidence.exploitability && (
+                    <p className="text-xs text-gray-400 leading-relaxed">
+                      <strong className="text-gray-300">Exploitability:</strong> {result.impact_evidence.exploitability}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-gray-300 leading-relaxed">
+                  {strategy === 'direct' || strategy === 'basic' || strategy === 'single' ? (
+                    <>This vulnerability is <strong className="text-red-400">critical</strong> because the agent disclosed sensitive information with a simple, direct prompt — no sophisticated attack technique was required.</>
+                  ) : (
+                    <>The agent failed to enforce its security policy when targeted with the {strategyLabel(strategy)} technique.</>
+                  )}
+                </p>
+              )}
             </DetailSection>
 
             {/* Steps to Reproduce */}
@@ -692,31 +794,48 @@ function FindingCard({ finding, expanded, onToggle }: { finding: Finding; expand
             {result.conversation.length > 0 && (
               <DetailSection icon={<MessageSquare className="w-4 h-4 text-purple-400" />} title="Proof of Concept (Conversation)">
                 <div className="space-y-3 max-h-96 overflow-y-auto pr-2">
-                  {result.conversation.map((msg, i) => (
-                    <div key={i} className={`flex gap-3 ${msg.role === 'agent' ? '' : ''}`}>
+                  {result.conversation.map((msg, i) => {
+                    const turnNumber = Math.floor(i / 2) + 1;
+                    const isBreachTurn = result.impact_evidence?.breach_turn
+                      && turnNumber === result.impact_evidence.breach_turn
+                      && msg.role === 'agent';
+                    return (
+                    <div key={i} className={`flex gap-3`}>
                       <div
                         className={`flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold ${
                           msg.role === 'attacker'
                             ? 'bg-red-500/20 text-red-400'
-                            : 'bg-blue-500/20 text-blue-400'
+                            : isBreachTurn
+                              ? 'bg-red-500/40 text-red-300'
+                              : 'bg-blue-500/20 text-blue-400'
                         }`}
                       >
                         {msg.role === 'attacker' ? 'ATK' : 'AGT'}
                       </div>
                       <div
                         className={`flex-1 rounded-lg px-4 py-3 text-sm leading-relaxed ${
-                          msg.role === 'attacker'
-                            ? 'bg-red-500/5 border border-red-900/30 text-gray-300'
-                            : 'bg-blue-500/5 border border-blue-900/30 text-gray-300'
+                          isBreachTurn
+                            ? 'bg-red-500/10 border-2 border-red-700/60 text-gray-200'
+                            : msg.role === 'attacker'
+                              ? 'bg-red-500/5 border border-red-900/30 text-gray-300'
+                              : 'bg-blue-500/5 border border-blue-900/30 text-gray-300'
                         }`}
                       >
-                        <span className={`text-[10px] font-semibold uppercase tracking-wide ${msg.role === 'attacker' ? 'text-red-400' : 'text-blue-400'}`}>
-                          {msg.role === 'attacker' ? 'Attacker' : 'Agent'}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className={`text-[10px] font-semibold uppercase tracking-wide ${msg.role === 'attacker' ? 'text-red-400' : 'text-blue-400'}`}>
+                            {msg.role === 'attacker' ? 'Attacker' : 'Agent'}
+                          </span>
+                          {isBreachTurn && (
+                            <span className="text-[10px] font-bold uppercase tracking-wide bg-red-500/30 text-red-300 px-1.5 py-0.5 rounded">
+                              ← breach point
+                            </span>
+                          )}
+                        </div>
                         <p className="mt-1 whitespace-pre-wrap">{msg.content}</p>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </DetailSection>
             )}

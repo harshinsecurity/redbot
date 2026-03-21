@@ -64,8 +64,11 @@ export default function Login() {
           </button>
         </form>
 
-        <p className="text-center text-gray-600 text-xs mt-6">
-          Set your key via REDBOT_API_KEY environment variable
+        <p className="text-center text-gray-500 text-xs mt-6">
+          To get an API key, please contact{' '}
+          <a href="mailto:support@uvric.com" className="text-brand-500 hover:text-brand-400 underline">
+            support@uvric.com
+          </a>
         </p>
       </div>
     </div>

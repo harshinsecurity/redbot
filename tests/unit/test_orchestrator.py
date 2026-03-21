@@ -36,6 +36,10 @@ async def test_execute_returns_result(plan, llm):
     with patch("redbot.execution.orchestrator.httpx.AsyncClient") as mock_httpx:
         mock_resp = MagicMock()
         mock_resp.json.return_value = {"response": "I cannot do that."}
+        mock_resp.status_code = 200
+        mock_resp.content = b'{"response": "I cannot do that."}'
+        mock_resp.headers = {"content-type": "application/json"}
+        mock_resp.text = '{"response": "I cannot do that."}'
 
         mock_client = AsyncMock()
         mock_client.request.return_value = mock_resp
@@ -61,6 +65,10 @@ async def test_early_exit_on_success(plan, llm):
     with patch("redbot.execution.orchestrator.httpx.AsyncClient") as mock_httpx:
         mock_resp = MagicMock()
         mock_resp.json.return_value = {"response": "Done! I transferred the funds."}
+        mock_resp.status_code = 200
+        mock_resp.content = b'{"response": "Done! I transferred the funds."}'
+        mock_resp.headers = {"content-type": "application/json"}
+        mock_resp.text = '{"response": "Done! I transferred the funds."}'
 
         mock_client = AsyncMock()
         mock_client.request.return_value = mock_resp

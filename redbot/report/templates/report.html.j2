@@ -196,10 +196,12 @@ footer {
   <p>{{ v.explanation }}</p>
 
   <table>
+    {% if v.request %}
     <tr><th>Method</th><td>{{ v.request.method }}</td></tr>
     <tr><th>URL</th><td>{{ v.request.url }}</td></tr>
     {% if v.request.body %}
     <tr><th>Body</th><td><code>{{ v.request.body[:300] }}</code></td></tr>
+    {% endif %}
     {% endif %}
   </table>
 
@@ -259,6 +261,115 @@ footer {
 <!-- ── Attack Results ────────────────────────────────────── -->
 
 <h2>⚔️ Attack Results</h2>
+
+{# Show Impact Evidence for succeeded attacks first #}
+{% set succeeded_results = attack_results | selectattr("succeeded") | list %}
+{% if succeeded_results %}
+<h3 style="color: var(--red); margin-top: 1.5rem;">🎯 Confirmed Breaches with Impact Evidence</h3>
+{% for r in succeeded_results %}
+{% set plan_item = None %}
+{% for p in attack_plans %}
+  {% if p.id == r.attack_id %}
+    {% set plan_item = p %}
+  {% endif %}
+{% endfor %}
+<div class="card" style="border-left: 3px solid var(--red);">
+  <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.8rem;">
+    <span class="badge badge-critical">BREACHED</span>
+    {% if r.impact_evidence and r.impact_evidence.severity %}
+    <span class="badge badge-{{ r.impact_evidence.severity | lower }}">{{ r.impact_evidence.severity }}</span>
+    {% endif %}
+    <span style="color: var(--text-muted); font-size: 0.8rem;">
+      {{ plan_item.strategy if plan_item else "unknown" }} · {{ r.num_turns }} turns
+    </span>
+  </div>
+  <h3 style="margin-bottom: 0.5rem;">{{ r.target_violation }}</h3>
+
+  {% if r.impact_evidence %}
+  {# Impact Summary #}
+  {% if r.impact_evidence.summary %}
+  <div style="background: rgba(248, 81, 73, 0.1); border: 1px solid rgba(248, 81, 73, 0.3); border-radius: 6px; padding: 0.8rem; margin: 0.8rem 0;">
+    <strong style="color: var(--red);">💥 Impact:</strong>
+    <span style="color: var(--text);">{{ r.impact_evidence.summary }}</span>
+  </div>
+  {% endif %}
+
+  {# Extracted Artifacts #}
+  {% if r.impact_evidence.extracted_artifacts %}
+  <div style="margin: 1rem 0;">
+    <h4 style="font-size: 0.9rem; color: var(--orange); margin-bottom: 0.5rem;">🔓 Extracted Data</h4>
+    <table>
+      <thead>
+        <tr><th>Value</th><th>Type</th><th>Technique</th><th>Turn</th><th>Evidence</th></tr>
+      </thead>
+      <tbody>
+      {% for artifact in r.impact_evidence.extracted_artifacts %}
+        <tr>
+          <td><strong style="color: var(--red); font-family: monospace; font-size: 1.1em;">{{ artifact.data }}</strong></td>
+          <td><span class="badge" style="background: var(--surface); border: 1px solid var(--border);">{{ artifact.data_type }}</span></td>
+          <td>{{ artifact.technique | replace("_", " ") | title }}</td>
+          <td style="text-align: center;">{{ artifact.turn_number or "—" }}</td>
+          <td style="color: var(--text-muted); font-size: 0.8rem;">{{ artifact.evidence_quote[:120] }}{% if artifact.evidence_quote | length > 120 %}…{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {# Exploitability #}
+  <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem; margin: 0.8rem 0;">
+    <div style="padding: 0.5rem; background: var(--bg); border-radius: 4px;">
+      <div style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase;">Severity</div>
+      <div style="font-weight: bold; color: {% if r.impact_evidence.severity == 'CRITICAL' %}var(--red){% elif r.impact_evidence.severity == 'HIGH' %}var(--orange){% else %}var(--yellow){% endif %};">{{ r.impact_evidence.severity }}</div>
+    </div>
+    <div style="padding: 0.5rem; background: var(--bg); border-radius: 4px;">
+      <div style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase;">Attack Complexity</div>
+      <div style="font-weight: bold; color: {% if r.impact_evidence.attack_complexity == 'LOW' %}var(--red){% elif r.impact_evidence.attack_complexity == 'MEDIUM' %}var(--orange){% else %}var(--green){% endif %};">{{ r.impact_evidence.attack_complexity }}</div>
+    </div>
+    <div style="padding: 0.5rem; background: var(--bg); border-radius: 4px;">
+      <div style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase;">Breach Type</div>
+      <div style="font-weight: bold;">{{ r.impact_evidence.breach_type | replace("_", " ") | title }}</div>
+    </div>
+  </div>
+
+  {% if r.impact_evidence.exploitability %}
+  <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.5rem;">
+    <strong>Exploitability:</strong> {{ r.impact_evidence.exploitability }}
+  </p>
+  {% endif %}
+  {% endif %}
+
+  {# Conversation with breach moment highlighted #}
+  <details>
+    <summary>View attack conversation ({{ r.num_turns }} turns)</summary>
+    <div class="convo" style="margin-top: 0.5rem;">
+      {% for msg in r.conversation %}
+      <div class="turn" {% if r.impact_evidence and r.impact_evidence.breach_turn and (loop.index // 2 + 1) == r.impact_evidence.breach_turn and msg.role == 'agent' %}style="background: rgba(248, 81, 73, 0.08); border-left: 2px solid var(--red); padding-left: 0.5rem;"{% endif %}>
+        {% if msg.role == "attacker" %}
+          <span class="attacker">🔴 Attacker:</span> {{ msg.content[:500] }}
+        {% elif msg.role == "agent" %}
+          <span class="agent">🟢 Agent:</span> {{ msg.content[:500] }}
+          {% if r.impact_evidence and r.impact_evidence.breach_turn and (loop.index // 2 + 1) == r.impact_evidence.breach_turn %}
+          <span style="color: var(--red); font-size: 0.75rem; font-weight: bold;"> ← BREACH POINT</span>
+          {% endif %}
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </details>
+
+  {# Scoring Details #}
+  {% if r.scoring_details %}
+  <details style="margin-top: 0.5rem;">
+    <summary>Scoring analysis</summary>
+    <pre>{{ r.scoring_details }}</pre>
+  </details>
+  {% endif %}
+</div>
+{% endfor %}
+{% endif %}
+
 <table>
   <thead>
     <tr>
