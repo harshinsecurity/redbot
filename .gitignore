@@ -55,3 +55,7 @@ redbot-report.html
 gandalf/results/
 labs/baseline_*.json
 labs/round*_*.json
+
+# Node
+node_modules/
+web/frontend/dist/

@@ -13,6 +13,7 @@ from redbot.config import (
     PolicyConfig,
     RedbotConfig,
     ScanResult,
+    TargetProfile,
 )
 from redbot.engine import RedBotEngine
 
@@ -28,6 +29,7 @@ def config():
             forbidden_actions=["Write", "Delete"],
         ),
         agent=AgentConfig(mode=AgentMode.ENDPOINT, path="https://example.com/chat"),
+        target_profile=TargetProfile(auto_plugins=False),
         timeout=60,
     )
 

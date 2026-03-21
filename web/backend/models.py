@@ -62,3 +62,16 @@ class AuthRequest(BaseModel):
 class ValidateRequest(BaseModel):
     """Config validation request."""
     config_yaml: str
+
+
+class ConverterInfo(BaseModel):
+    """Metadata about a prompt converter."""
+    name: str
+    category: str
+    description: str
+
+
+class StrategyInfo(BaseModel):
+    """Metadata about an attack strategy."""
+    name: str
+    description: str

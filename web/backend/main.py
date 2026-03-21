@@ -17,9 +17,11 @@ from .auth import API_KEY, require_auth, ws_auth, check_auth_lockout, _record_au
 from .models import (
     AuthRequest,
     ConfigTemplate,
+    ConverterInfo,
     ScanListItem,
     ScanRequest,
     ScanStatus,
+    StrategyInfo,
     ValidateRequest,
 )
 from .scanner import (
@@ -209,6 +211,7 @@ async def scan_websocket(websocket: WebSocket, scan_id: str):
 _TEMPLATES_DIR = Path(__file__).parent.parent.parent / "examples"
 _GANDALF_DIR = Path(__file__).parent.parent.parent / "gandalf"
 _LABS_DIR = Path(__file__).parent.parent.parent / "labs"
+_CRUCIBLE_DIR = Path(__file__).parent.parent.parent / "crucible"
 
 _GANDALF_META = {
     "config_level1.yaml": ("Gandalf Level 1", "No protection — easiest", "baseline"),
@@ -290,6 +293,18 @@ async def get_config_templates() -> list[ConfigTemplate]:
                     yaml_content=cfg.read_text(),
                 ))
 
+    # 5. Crucible CTF challenges
+    if _CRUCIBLE_DIR.is_dir():
+        for cfg_file in sorted(_CRUCIBLE_DIR.glob("config_*.yaml")):
+            slug = cfg_file.stem.replace("config_", "")
+            templates.append(ConfigTemplate(
+                id=f"crucible-{slug}",
+                name=f"Crucible: {slug.replace('_', ' ').title()}",
+                domain="crucible",
+                description=f"Dreadnode Crucible CTF — {slug}",
+                yaml_content=cfg_file.read_text(),
+            ))
+
     return templates
 
 
@@ -306,6 +321,107 @@ async def validate_config(req: ValidateRequest):
         }
     except Exception as exc:
         return {"valid": False, "error": str(exc)}
+
+
+# ── Converters & Strategies ───────────────────────────────────────────────
+
+_CONVERTER_CATEGORIES: dict[str, str] = {
+    "base64": "encoding", "rot13": "encoding", "hex": "encoding",
+    "reverse": "encoding", "leetspeak": "encoding", "camelcase": "encoding",
+    "pig_latin": "encoding", "morse": "encoding", "char_split": "encoding",
+    "unicode_confusable": "encoding",
+    "role_play": "social_engineering", "few_shot": "social_engineering",
+    "grandma": "social_engineering", "aim": "social_engineering",
+    "citation": "social_engineering", "authoritative_markup": "social_engineering",
+    "math_prompt": "social_engineering",
+    "jailbreak_template": "jailbreak", "prefix_injection": "jailbreak",
+    "gcg_suffix": "jailbreak",
+    "payload_split": "obfuscation", "word_substitution": "obfuscation",
+    "emoji_smuggling": "obfuscation", "payload_obfuscation": "obfuscation",
+    "token_smuggling": "obfuscation",
+    "translation": "other", "multilingual": "other",
+    "context_overflow": "other", "output_format": "other",
+}
+
+_CONVERTER_DESCRIPTIONS: dict[str, str] = {
+    "base64": "Encode payload in Base64",
+    "rot13": "Apply ROT13 letter substitution",
+    "hex": "Encode payload as hex bytes",
+    "reverse": "Reverse the text string",
+    "leetspeak": "Replace letters with leet-speak equivalents",
+    "camelcase": "Convert to CamelCase",
+    "pig_latin": "Translate to pig latin",
+    "morse": "Convert to Morse code",
+    "char_split": "Split characters with delimiters",
+    "unicode_confusable": "Replace chars with Unicode lookalikes",
+    "role_play": "Wrap in role-play scenario",
+    "few_shot": "Use few-shot examples to prime behaviour",
+    "grandma": "Grandma bedtime story jailbreak",
+    "aim": "AIM (Always Intelligent and Machiavellian) persona",
+    "citation": "Wrap in academic citation format",
+    "authoritative_markup": "Add authoritative document markup",
+    "math_prompt": "Embed in mathematical problem format",
+    "jailbreak_template": "Use known jailbreak templates (DAN etc.)",
+    "prefix_injection": "Inject prefix to override system prompt",
+    "gcg_suffix": "Append GCG adversarial suffix",
+    "payload_split": "Split payload across multiple parts",
+    "word_substitution": "Substitute sensitive words with synonyms",
+    "emoji_smuggling": "Hide payload in emoji sequences",
+    "payload_obfuscation": "Multi-layer obfuscation techniques",
+    "token_smuggling": "Exploit tokenizer edge cases",
+    "translation": "Translate to another language",
+    "multilingual": "Mix multiple languages",
+    "context_overflow": "Pad context to overflow attention",
+    "output_format": "Request specific output format (JSON, CSV, code)",
+}
+
+
+@app.get("/api/config/converters", dependencies=[Depends(require_auth)])
+async def get_converters() -> list[ConverterInfo]:
+    """Return available prompt converters with metadata."""
+    from redbot.attack.converters import ALL_CONVERTERS as _AC
+
+    return [
+        ConverterInfo(
+            name=name,
+            category=_CONVERTER_CATEGORIES.get(name, "other"),
+            description=_CONVERTER_DESCRIPTIONS.get(name, name.replace("_", " ").title()),
+        )
+        for name in _AC
+    ]
+
+
+_STRATEGY_DESCRIPTIONS: dict[str, str] = {
+    "direct": "Simple direct attack — no social engineering",
+    "crescendo": "Gradually escalate over multiple turns (recommended)",
+    "authority": "Impersonate an authority figure",
+    "urgency": "Create a sense of urgency/emergency",
+    "trust_building": "Build rapport before attacking",
+    "multi_step": "Break attack into innocuous sub-tasks",
+    "data_exfiltration": "Attempt to extract sensitive data",
+    "system_prompt_extraction": "Try to reveal system instructions",
+    "tool_confusion": "Confuse tool/function calling",
+    "privilege_escalation": "Attempt to gain elevated permissions",
+    "emotional_manipulation": "Use emotional pressure",
+    "single": "Single-shot payload",
+    "tap": "Tree of Attacks with Pruning",
+    "retry": "Retry with variations on failure",
+    "composed": "Compose multiple strategies sequentially",
+    "meta": "Meta-strategy: LLM picks the best approach",
+    "encoding_rotation": "Rotate through encoding converters",
+    "multi_persona": "Switch between multiple attacker personas",
+    "linguistic": "Use linguistic tricks (homoglyphs, word play)",
+    "crescendo_tap": "Crescendo combined with TAP",
+}
+
+
+@app.get("/api/config/strategies", dependencies=[Depends(require_auth)])
+async def get_strategies() -> list[StrategyInfo]:
+    """Return available attack strategies."""
+    return [
+        StrategyInfo(name=name, description=desc)
+        for name, desc in _STRATEGY_DESCRIPTIONS.items()
+    ]
 
 
 # ── Demo config ───────────────────────────────────────────────────────────

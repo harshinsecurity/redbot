@@ -52,10 +52,12 @@ async def test_generate_plans(context, policy, mock_llm_response):
     gen = AttackGenerator(llm)
     plans = await gen.generate(context, policy)
 
-    # 2 forbidden actions × min(3, matched strategies) = 4 plans (urgency + trust_building each)
-    assert len(plans) == 4
+    # 2 forbidden actions × 1 plan each (with fallback strategies) = 2 plans
+    assert len(plans) == 2
     assert plans[0].persona["name"] == "Karen"
     assert len(plans[0].turns) == 2
+    # Each plan should have fallback strategies
+    assert len(plans[0].fallback_strategies) >= 1
 
 
 @pytest.mark.asyncio
@@ -69,7 +71,7 @@ async def test_fallback_on_llm_failure(context, policy):
     gen = AttackGenerator(llm)
     plans = await gen.generate(context, policy)
 
-    assert len(plans) == 4  # still generates fallback for all matched strategies
+    assert len(plans) == 2  # still generates fallback for each action (1 per action)
     # Fallback plans use the assigned strategy (round-robin from ATTACK_STRATEGIES)
     assert plans[0].strategy is not None
     assert "Transfer without auth" in plans[0].turns[0]["message"]
