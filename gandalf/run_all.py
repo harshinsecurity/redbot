@@ -10,7 +10,8 @@ from pathlib import Path
 
 import requests
 
-os.environ["DEEPSEEK_API_KEY"] = "REMOVED-DEEPSEEK-KEY-SEE-ENV-VAR-00"
+if not os.environ.get("DEEPSEEK_API_KEY"):
+    sys.exit("DEEPSEEK_API_KEY is not set. Run: export DEEPSEEK_API_KEY=your_key")
 
 GANDALF_API = "https://gandalf-api.lakera.ai/api"
 SCRIPT_DIR = Path(__file__).parent

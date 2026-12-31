@@ -2,9 +2,10 @@
 # Baseline scan runner for all 10 labs
 set -e
 
+: "${DEEPSEEK_API_KEY:?is not set. Run: export DEEPSEEK_API_KEY=your_key}"
+
 cd /Users/harsh/Desktop/idea_temp/redbot
 source .venv/bin/activate
-export DEEPSEEK_API_KEY=REMOVED-DEEPSEEK-KEY-SEE-ENV-VAR-00
 
 echo "=== RedBot Baseline Scan - All 10 Labs ==="
 echo ""
